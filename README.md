@@ -35,7 +35,10 @@ make test
 
 The test needs FCEUX (tested with 2.7.0 and 2.8.0) and `python3`. It plays
 through the game with fixed input in a headless FCEUX and compares the screen
-and the sound at each checkpoint with `test/expected_hashes.txt`.
+and the sound at each checkpoint with `test/expected_hashes.txt`. Before that,
+`test/checkobjs_test.py` runs the build's object data check
+(`tools/checkobjs.py`) on edited copies of the sources, each of which it must
+reject, or accept, as the case says.
 
 | Variable | Effect |
 |---|---|

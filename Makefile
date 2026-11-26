@@ -143,6 +143,8 @@ GEN_MUSIC = music/neox009.inc
 # Written when tools/checkobjs.py has passed (see its rule below).
 OBJECTS_CHECKED = $(BUILD_DIR)/objects-checked
 
+AREA_DIRS = $(sort $(dir $(wildcard area/*/*Obj.inc)))
+
 # Every assembly source and header of the linked code, for tools/checkobjs.py
 # to find the routines that read object data.
 CODE_SOURCES = $(sort $(wildcard *.asm *.h \
@@ -280,7 +282,7 @@ $(PATCHED_MAPS): %.inc: %.patch
 # the game load the next room's data as objects and crash. The constructors'
 # payload sizes are checked against the code.
 $(OBJECTS_CHECKED): tools/checkobjs.py $(CODE_SOURCES) | $(BUILD_DIR)
-	@python3 tools/checkobjs.py $(sort $(dir $(wildcard area/*/*Obj.inc))) --code $(CODE_SOURCES)
+	@python3 tools/checkobjs.py $(AREA_DIRS) --code $(CODE_SOURCES)
 	@touch $@
 
 # The player-hurt sound is synthesized (deterministic, so the committed copy
@@ -291,7 +293,9 @@ sound/samples/hurt.dmc: tools/hurtsfx.py
 $(GEN_MUSIC): music/%.inc: music/%.xm tools/xm2muz
 	tools/xm2muz $< > $@
 
+# checkobjs_test.py runs the checker on edited copies of the sources.
 test: $(BINFILE)
+	@python3 test/checkobjs_test.py $(AREA_DIRS) --code $(CODE_SOURCES)
 	./test/run_test.sh $(BINFILE)
 
 .PHONY: all clean test aflags-changed
