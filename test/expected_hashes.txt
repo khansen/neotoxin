@@ -56,6 +56,8 @@ boss0_defeated           39f0ecb980574037
 boss0_defeated.apu       e29bc6630545f36d
 boss0_cleared            6275db7f6fa3711f
 boss0_cleared.apu        04b2b9ae0ea6a586
+boss0_exit               e3e4c8744ca1d8b1
+boss0_exit.apu           37a8017733dea7e9
 attract_demo_mid         97a0b5c8b90fba6d
 attract_demo_mid.apu     007112b7031660a1
 attract_demo_late        40794ede8438d33a
@@ -110,3 +112,13 @@ ruins_from_building_sect0 2cb540d6430c43bb
 ruins_from_building_sect0.apu 52856217afe9ab02
 building_sect1_from_ruins 05ea53b51b1ebe41
 building_sect1_from_ruins.apu 475196d60a6607aa
+boss0_door_closes        87784a4360f0b1d1
+boss0_door_closes.apu    81196b010547e377
+boss0_left_door          b16eccdccbd56700
+boss0_left_door.apu      9f843bb0c8031fd8
+boss0_right_door         b0237cb338f4ee17
+boss0_right_door.apu     e21761689cf42c11
+boss0_door_at_256_right  4e6b47220f78f737
+boss0_door_at_256_right.apu f8fdbf090a631edd
+boss0_door_at_256_left   58fcd038180d5358
+boss0_door_at_256_left.apu 1d68032374aff642

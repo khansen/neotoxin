@@ -3,6 +3,7 @@
 
 ; Exported symbols.
 .extrn CollStat:byte
+.extrn DoorsActive:byte
 .extrn OBJ_CheckMoveDown:proc
 .extrn MoveXDir:proc
 .extrn OBJ_CheckMoveLeft:proc

@@ -297,13 +297,17 @@ ItemPickupScriptPtrs:
 
 ;-----------------------------------------------------------------------------
 
+; BlockingDoorMain
+; ================
+; While a door has this action it is closed, and the player's movement
+; treats it as a wall (SetDoorLimits in engine/bgcollision.asm).
+
 .proc BlockingDoorMain
     lda     OBJ_State,x
     bpl     +
     ; do nothing if door is not onscreen
     rts
-  + jsr     BlockPlayer
-    jsr     TestProjectileCollide
+  + jsr     TestProjectileCollide
     bne     +
     jsr     ExplodeProjectile2
   + lda     RoomFlags
@@ -319,40 +323,6 @@ ItemPickupScriptPtrs:
     jsr     ANIM_SetCel
     lda     #OE_DISCARDOBJECT
     jmp     SetAnimWaitAction
-.endp
-
-; BlockPlayer
-; ===========
-; Stops player from walking through current object.
-; In: X = object slot
-
-.proc BlockPlayer
-    jsr     TestPlayerCollide
-    beq     +
-; object isn't touching player, so exit
-    rts
-; stop player from walking through object
-  + lda     OBJ_ScreenX
-    cmp     OBJ_ScreenX,x
-    bcc     +
-    ; object is left of player
-    lda     OBJ_WorldXFrac
-    clc
-    adc     #$80
-    sta     OBJ_WorldXFrac
-    lda     OBJ_WorldXLo
-    adc     #$01
-    sta     OBJ_WorldXLo
-    rts
-  + ; object is right of player
-    lda     OBJ_WorldXFrac
-    sec
-    sbc     #$80
-    sta     OBJ_WorldXFrac
-    lda     OBJ_WorldXLo
-    sbc     #$01
-    sta     OBJ_WorldXLo
-    rts
 .endp
 
 .end

@@ -2,8 +2,8 @@
 
 Consolidated gameplay and architecture review findings, 2026-11-26.
 Source locations refer to `961ad69`.
-All tasks below are open except NT-010, which is done; creating this backlog
-did not implement them.
+All tasks below are open except NT-010 and NT-001, which are done; creating
+this backlog did not implement them.
 
 Priorities: **P1** affects ordinary play; **P2** covers rare failures, boundary
 conditions, and gameplay decisions; **P3** covers dormant features or optional
@@ -84,7 +84,27 @@ intended CD-ROM item with NT-011.
 
 ### NT-001 — Keep the player inside closed boss doors
 
-- [ ] Fix closed-door collision and add tests for both exits.
+- [x] Fix closed-door collision and add tests for both exits.
+
+**Resolution:** Done. A closed door is now a wall in the player's pixel
+movement (`SetDoorLimits` in `engine/bgcollision.asm`), so he never enters it,
+and the movement code's own world X, room offset and collision-mode updates
+apply. The tile probes that decide whether he may start running see the door
+too, so he stands at it as at a wall. `BlockPlayer`'s shove is gone. Each
+door keeps the player on the side its boss is on, which `LoadBlockingDoor`
+records. That also fixes a case found while testing: a player who waited at
+Boss 0's left entrance was in the doorway when the doors closed, and the shove
+pushed him out beside the exit warp. The door now pushes him into the room.
+The checks are skipped while no door is closed (`DoorsActive`).
+
+Test scenario 14 holds against both doors, checking after every frame that
+the player is clear of them and still in the fight, and once he has stopped,
+that he stands without horizontal speed or acceleration. Boss 0's warps update
+before its doors (slots 23 and 21, against 20 and 19), but the check does not
+depend on slot order. The scenario also moves a door to the 256-pixel boundary
+and walks and pushes the player across it both ways, checking X, room offset
+and height. Scenario 5 now leaves through the right door after the boss is
+defeated.
 
 **Severity:** bug. **Evidence:** CONFIRMED in inspected FCEUX reproduction logs.
 **Source:** [engine/gbAction.asm](engine/gbAction.asm), `BlockPlayer`, line 329.
@@ -425,7 +445,15 @@ follow the gameplay fixes.
 For each fix, retain a focused reproduction that fails before and passes after.
 Use state assertions for doors, object counts, and stats, rather than relying
 only on screen hashes. Build normal and `DEMOREC` configurations without warnings
-and run the existing regression suite (112 checkpoints since NT-010). Review intentional screen/audio
+and run the existing regression suite (112 checkpoints since NT-010).
+
+Busy frames run close to the CPU budget. While NT-001's door checks ran in
+every frame (about 300 cycles), a few dozen cycles more made frame 679 of the
+City Ruins demo replay (scenario 4) finish after its NMI, which then skipped
+that frame's sprite and sound updates. The demo, attract-mode and game-over
+hashes changed although the game logic had not. Keep per-frame work out of
+frames that do not need it. When unrelated hashes change, check for a skipped
+NMI (`FrameCount` not advancing) before suspecting logic. Review intentional screen/audio
 changes before recording new hashes. Keep unrelated fixes separate.
 
 ## Review notes and exclusions

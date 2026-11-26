@@ -16,6 +16,7 @@
 .include "engine/scroller.h"
 .include "common/nmi.h"
 .include "common/timer.h"
+.include "engine/bgcollision.h"
 
 .dataseg zeropage
 
@@ -325,8 +326,12 @@ Random              .byte   ; RND state
 
 ; LoadBlockingDoor
 ; ================
+; The door keeps the player on the side of it that the calling object (a
+; boss) is on: its OBJ_Var0 is 0 for the right, 1 for the left (see
+; SetDoorLimits in engine/bgcollision.asm).
 ; In: A = %yyyyxxxx (map)
 ;     Y = %yyyyxxxx (room)
+;     X = the calling object's slot
 
 .proc LoadBlockingDoor
     pha
@@ -345,6 +350,17 @@ Random              .byte   ; RND state
     ldy     #OT_BLOCKINGDOOR
     jsr     LoadObject
     pla
+    tay
+    lda     OBJ_WorldXLo,x
+    cmp     OBJ_WorldXLo,y
+    lda     OBJ_WorldXHi,x
+    sbc     OBJ_WorldXHi,y
+    lda     #0
+    rol                     ; 1 if the door is right of the caller
+    sta     OBJ_Var0,x
+    lda     #1
+    sta     DoorsActive     ; turn the door checks on
+    tya
     tax
     rts
 .endp

@@ -7,14 +7,28 @@
 .include "engine/movement.h"
 .include "engine/scroller.h"
 .include "engine/warp.h"
+.include "engine/gbAction.h"
+.include "engine/gbObj.h"
 
 .dataseg zeropage
 
 CollStat            .byte
+; Nonzero from when LoadBlockingDoor makes a door until SetDoorLimits finds
+; no closed door; the door checks are skipped while it is 0, to cost nothing
+; in the many frames that have no doors
+DoorsActive         .byte
+
+.dataseg
+
+; The leftmost and rightmost X the closed doors leave the player this frame
+; (see SetDoorLimits).
+DoorMinX            .word
+DoorMaxX            .word
 
 .codeseg
 
 .public CollStat
+.public DoorsActive
 .public OBJ_CheckMoveDown
 .public MoveXDir
 .public OBJ_CheckMoveLeft
@@ -25,9 +39,189 @@ CollStat            .byte
 .proc MoveObject
     lda     #$00
     sta     CollStat        ; reset collision flags
-    lda     OBJ_State,x
-    bpl     MoveXDir
+    cpx     #0
+    bne     +
+    lda     DoorsActive
+    beq     +
+    ; The player, with doors about: even while flagged offscreen, on an
+    ; area's first frame, as his action reads the limits too
+    ; (OBJ_CheckMoveLeft)
+    jsr     SetDoorLimits
+  + lda     OBJ_State,x
+    bmi     +               ; offscreen objects don't move
+    jmp     MoveXDir
+  + rts
+.endp
+
+; SetDoorLimits
+; =============
+; A closed blocking door is a wall to the player. Sets DoorMinX and DoorMaxX
+; to the X range the closed doors at his height leave him, which the pixel
+; movement below keeps him in. A door keeps him on one side, which its
+; OBJ_Var0 gives (see LoadBlockingDoor); if it closed on him, it moves him 2
+; pixels a frame toward that side, until he is clear of it. Clears
+; DoorsActive if there is no closed door, which turns the door checks off.
+; In: X = 0 (the player)
+
+.proc SetDoorLimits
+    lda     #0
+    sta     DoorsActive     ; until a closed door turns up
+    sta     DoorMinX
+    sta     DoorMinX+1
+    lda     #$FF
+    sta     DoorMaxX
+    sta     DoorMaxX+1
+    ldy     #MAX_OBJECTS-1
+  - lda     OBJ_Type,y
+    cmp     #OT_BLOCKINGDOOR
+    bne     +
+    lda     OBJ_Action,y
+    cmp     #OE_BLOCKINGDOORMAIN
+    bne     +               ; the door is opening
+    sty     DoorsActive     ; nonzero
+    jsr     AddDoorLimit
+  + dey
+    bne     -               ; slot 0 is the player
+; move him out of a door that closed on him
+    lda     OBJ_WorldXLo
+    cmp     DoorMinX
+    lda     OBJ_WorldXHi
+    sbc     DoorMinX+1
+    bcs     +               ; X >= DoorMinX
+    lda     #2
+    jmp     OBJ_MoveItRight
+  + lda     DoorMaxX
+    cmp     OBJ_WorldXLo
+    lda     DoorMaxX+1
+    sbc     OBJ_WorldXHi
+    bcs     +               ; X <= DoorMaxX
+    lda     #2
+    jmp     OBJ_MoveItLeft
+  + rts
+.endp
+
+; AddDoorLimit
+; ============
+; Narrows DoorMinX or DoorMaxX to keep the player clear of a closed door, if
+; it reaches his height.
+; In: Y = the door's slot
+
+.proc AddDoorLimit
+; Temp = vertical distance
+    lda     OBJ_WorldYLo,y
+    sec
+    sbc     OBJ_WorldYLo
+    sta     Temp
+    lda     OBJ_WorldYHi,y
+    sbc     OBJ_WorldYHi
+    bpl     +
+    eor     #$FF            ; door above the player: negate the distance
+    sta     Temp2
+    lda     Temp
+    eor     #$FF
+    clc
+    adc     #1
+    sta     Temp
+    lda     Temp2
+    adc     #0
+  + bne     @@Done          ; 256 pixels or more apart
+    lda     OBJ_RangeY,y
+    clc
+    adc     OBJ_RangeY
+    cmp     Temp
+    bcc     @@Done          ; out of reach
+; Temp = the closest his X may come to the door's without touching it
+    lda     OBJ_RangeX,y
+    sec
+    adc     OBJ_RangeX
+    sta     Temp
+    lda     OBJ_Var0,y
+    bne     @@PlayerLeft
+; player on the right: DoorMinX = max(DoorMinX, door X + Temp)
+    lda     OBJ_WorldXLo,y
+    clc
+    adc     Temp
+    sta     Temp2
+    lda     OBJ_WorldXHi,y
+    adc     #0
+    sta     Temp3
+    lda     DoorMinX
+    cmp     Temp2
+    lda     DoorMinX+1
+    sbc     Temp3
+    bcs     @@Done
+    lda     Temp2
+    sta     DoorMinX
+    lda     Temp3
+    sta     DoorMinX+1
+    @@Done:
     rts
+    @@PlayerLeft:
+; player on the left: DoorMaxX = min(DoorMaxX, door X - Temp), at least 0
+    lda     OBJ_WorldXLo,y
+    sec
+    sbc     Temp
+    sta     Temp2
+    lda     OBJ_WorldXHi,y
+    sbc     #0
+    bcs     +
+    lda     #0
+    sta     Temp2
+  + sta     Temp3
+    lda     Temp2
+    cmp     DoorMaxX
+    lda     Temp3
+    sbc     DoorMaxX+1
+    bcs     +
+    lda     Temp2
+    sta     DoorMaxX
+    lda     Temp3
+    sta     DoorMaxX+1
+  + rts
+.endp
+
+; DoorAtLeft, DoorAtRight
+; =======================
+; In: X = 0 (the player)
+; Out: CF = 1 if a closed door stops him moving a pixel that way (see
+;      SetDoorLimits)
+
+.proc DoorAtLeft
+    lda     DoorMinX
+    cmp     OBJ_WorldXLo
+    lda     DoorMinX+1
+    sbc     OBJ_WorldXHi    ; CF = 1 if X <= DoorMinX
+    rts
+.endp
+
+.proc DoorAtRight
+    lda     OBJ_WorldXLo
+    cmp     DoorMaxX
+    lda     OBJ_WorldXHi
+    sbc     DoorMaxX+1      ; CF = 1 if X >= DoorMaxX
+    rts
+.endp
+
+; DoorStopsLeft, DoorStopsRight
+; =============================
+; As DoorAtLeft and DoorAtRight, also setting the collision flag if so.
+
+.proc DoorStopsLeft
+    jsr     DoorAtLeft
+    bcc     +
+    lda     CollStat
+    ora     #COLL_LEFT
+    sta     CollStat
+  + rts
+.endp
+
+.proc DoorStopsRight
+    jsr     DoorAtRight
+    bcc     +
+    lda     CollStat
+    ora     #COLL_RIGHT
+    sta     CollStat
+  + rts
 .endp
 .proc MoveXDir
     lda     OBJ_SpeedX,x
@@ -112,6 +306,14 @@ CollStat            .byte
 ; pixel-perfect collision
 
     @@OBJ_PixLoopLeft:
+    cpx     #0
+    bne     @@PixLeft
+    lda     DoorsActive
+    beq     @@PixLeft
+    jsr     DoorStopsLeft
+    bcc     @@PixLeft
+    rts                     ; move was NOT OK
+    @@PixLeft:
     lda     OBJ_State,x
     and     #$04            ; ignore collision?
     bne     ++              ; skip if yes
@@ -191,6 +393,14 @@ CollStat            .byte
 ; non-pixel-perfect collision
 
     @@OBJ_MovePixelLeft:
+    cpx     #0
+    bne     @@TileLeft
+    lda     DoorsActive
+    beq     @@TileLeft
+    jsr     DoorStopsLeft
+    bcc     @@TileLeft
+    rts                     ; move was NOT OK
+    @@TileLeft:
     lda     OBJ_State,x
     and     #$04            ; ignore collision?
     bne     +               ; skip if yes
@@ -225,8 +435,18 @@ CollStat            .byte
 
 ; OBJ_CheckMoveLeft
 ; =================
+; Out: CF = 1 if the object can't move left, for a solid tile or, for the
+;      player, a closed door (so he doesn't start running into one)
 
 .proc OBJ_CheckMoveLeft
+    cpx     #0
+    bne     @@Tiles
+    lda     DoorsActive
+    beq     @@Tiles
+    jsr     DoorAtLeft
+    bcc     @@Tiles
+    rts
+    @@Tiles:
     lda     OBJ_State,x
     and     #$02            ; collision mode
     beq     +               ; only perform crash detection if mode=per-tile
@@ -243,8 +463,17 @@ CollStat            .byte
 
 ; OBJ_CheckMoveRight
 ; ==================
+; Out: CF = 1 if the object can't move right, as OBJ_CheckMoveLeft
 
 .proc OBJ_CheckMoveRight
+    cpx     #0
+    bne     @@Tiles
+    lda     DoorsActive
+    beq     @@Tiles
+    jsr     DoorAtRight
+    bcc     @@Tiles
+    rts
+    @@Tiles:
     lda     OBJ_State,x
     and     #$02            ; collision mode
     beq     ++              ; only perform crash detection if mode=per-tile
@@ -396,6 +625,14 @@ HeightArray:
     jmp     @@OBJ_MovePixelRight
 
     @@OBJ_PixLoopRight:
+    cpx     #0
+    bne     @@PixRight
+    lda     DoorsActive
+    beq     @@PixRight
+    jsr     DoorStopsRight
+    bcc     @@PixRight
+    rts                     ; move was NOT OK
+    @@PixRight:
     lda     OBJ_State,x
     and     #$04            ; ignore collision?
     bne     ++              ; skip if yes
@@ -472,6 +709,14 @@ HeightArray:
     rts
 
     @@OBJ_MovePixelRight:
+    cpx     #0
+    bne     @@TileRight
+    lda     DoorsActive
+    beq     @@TileRight
+    jsr     DoorStopsRight
+    bcc     @@TileRight
+    rts                     ; move was NOT OK
+    @@TileRight:
     lda     OBJ_State,x
     and     #$04            ; ignore collision?
     bne     +               ; skip if yes

@@ -4,9 +4,9 @@
 -- Base, City Ruins (including the 827-frame recorded demo input stream from
 -- data/demo.dat), the Boss 0 fight, Title Attract-Mode Demo (two loops),
 -- Power Plant, the Boss 1 area, Level-Up, Game Over & Continue, Save Point
--- Terminal, the End Credits Scroller, and the Building sections entered from
--- City Ruins, verifying 256x240 screen hashes and the APU sound register writes
--- at each checkpoint.
+-- Terminal, the End Credits Scroller, the Building sections entered from City
+-- Ruins, and Boss 0's closed doors, verifying 256x240 screen hashes and the APU
+-- sound register writes at each checkpoint.
 --
 -- Every scenario after the first starts with emu.poweron() rather than
 -- emu.softreset(): a soft reset keeps the CPU/PPU phase left behind by the
@@ -545,6 +545,8 @@ local function find_boss0()
                 if rd(range_x + slot) == 12 and rd(range_x + 24 + slot) == 14
                    and rd(health + slot) == 10 then
                     return {
+                        slot = slot,
+                        tables = action - 2 * 24, -- OBJ_Type, the first table
                         action = function() return rd(action + slot) end,
                         health = function() return rd(health + slot) end,
                         x = function() return world_x(slot) end,
@@ -592,6 +594,19 @@ check_state(boss0.health() == 0 and boss0.action() == OE_WAITANIMEND,
 -- it leaves a health item behind
 step(240)
 checkpoint("boss0_cleared")
+
+-- With the boss defeated its doors open: walk out through the right one, to
+-- the next section
+local exit_frames = 0
+while memory.readbyte(main_routine_zp) == 4 do
+    check_state(exit_frames < 600, "Boss 0's right door did not let the player out")
+    step(10, {right = true})
+    exit_frames = exit_frames + 10
+end
+step(120)
+check_state(memory.readbyte(main_routine_zp) == 4,
+            "Expected mrArea2DMain (4) after leaving Boss 0's room, got " .. memory.readbyte(main_routine_zp))
+checkpoint("boss0_exit")
 
 -- ============================================================================
 -- Scenario 6: Title Screen Attract-Mode Demo (PlayDemo & Second Loop)
@@ -820,6 +835,163 @@ enter_door("building_sect0_from_ruins")
 enter_door("ruins_from_building_sect0")
 load_ruins_warp(19)
 enter_door("building_sect1_from_ruins")
+
+-- ============================================================================
+-- Scenario 14: Boss 0's Closed Doors
+-- ============================================================================
+-- Boss 0's intro closes a door at each end of its room, at X $18 and $1E8, and
+-- until the boss is defeated the player must stay between them: each door is
+-- a wall to the player's movement, keeping him on the boss's side of it. A
+-- player who waits at the entrance is in the left doorway when it closes, and
+-- is pushed into the room.
+power_on()
+step(90)
+write_wram_slot(1, 0, 0, 0, 0)
+write_wram_slot(2, 4, 0, 0, 0)
+tap("start", 2, 120)
+tap("down", 2, 20)
+tap("down", 2, 20)
+tap("start", 2, 30)
+tap("start", 2, 120)
+
+local boss = find_boss0()
+-- OBJ tables (engine/obj.h), by their order
+local O_TYPE, O_ACTION, O_RANGEX, O_RANGEY, O_MAPOFS, O_VAR0 = 0, 2, 11, 12, 25, 27
+local O_XLO, O_XHI, O_YLO, O_YHI = 19, 20, 21, 22
+local O_MOTION = {3, 4, 5, 6, 7, 8, 9, 10} -- speeds and accelerations
+local O_X_MOTION = {3, 5, 7, 9} -- horizontal speed and acceleration
+local function obj(t, slot) return memory.readbyte(boss.tables + t * 24 + slot) end
+local function set_obj(t, slot, v) memory.writebyte(boss.tables + t * 24 + slot, v) end
+local function obj_x(slot) return obj(O_XLO, slot) + obj(O_XHI, slot) * 256 end
+local function obj_y(slot) return obj(O_YLO, slot) + obj(O_YHI, slot) * 256 end
+local OT_BLOCKINGDOOR, OE_BLOCKINGDOORMAIN, OE_IDLE, MR_SCRIPTMAIN = 7, 14, 16, 25
+local OE_PLAYERSTAND = 0
+
+-- Stand at the entrance through the intro, advancing its dialogue
+local intro_frames = 0
+while not (memory.readbyte(main_routine_zp) == 4 and boss.action() == OE_BOSS0MAIN) do
+    check_state(intro_frames < 3000, "Boss 0's fight did not start")
+    if memory.readbyte(main_routine_zp) == MR_SCRIPTMAIN and intro_frames % 16 == 0 then
+        step(2, {A = true})
+    else
+        step(2)
+    end
+    intro_frames = intro_frames + 2
+end
+local doors = {}
+for slot = 1, 23 do
+    if obj(O_TYPE, slot) == OT_BLOCKINGDOOR then
+        doors[obj_x(slot) < 0x100 and "left" or "right"] = slot
+    end
+end
+check_state(doors.left and doors.right, "Boss 0's doors not found")
+
+-- Whether the player is clear of every closed door at his height, on the
+-- side its OBJ_Var0 keeps him: 0 for the right, 1 for the left
+local function clear_of_doors()
+    for _, d in pairs(doors) do
+        if obj(O_TYPE, d) == OT_BLOCKINGDOOR and obj(O_ACTION, d) == OE_BLOCKINGDOORMAIN
+           and math.abs(obj_y(d) - obj_y(0)) <= obj(O_RANGEY, d) + obj(O_RANGEY, 0) then
+            local reach = obj(O_RANGEX, d) + obj(O_RANGEX, 0) + 1
+            if obj(O_VAR0, d) == 0 then
+                if obj_x(0) < obj_x(d) + reach then return false end
+            elseif obj_x(0) > obj_x(d) - reach then
+                return false
+            end
+        end
+    end
+    return true
+end
+
+-- Holds the buttons frame by frame. At the end of every frame the player must
+-- be clear of the closed doors, so that no object sees him in a doorway,
+-- whichever slot it updates from, and the fight must go on.
+local function hold(n, btns, what)
+    for i = 1, n do
+        step(1, btns)
+        check_state(memory.readbyte(main_routine_zp) == 4 and boss.health() > 0,
+                    what .. ": the player left Boss 0's fight")
+        check_state(clear_of_doors(),
+                    string.format("%s: player in a closed doorway at X $%04X", what, obj_x(0)))
+    end
+end
+
+-- Checks the player is at X from lo to hi (or exactly lo), standing on the
+-- floor, with the map offset of the screen that X is on
+local function player_at(lo, what, hi)
+    local x = obj_x(0)
+    check_state(x >= lo and x <= (hi or lo) and obj(O_MAPOFS, 0) == 2 + math.floor(x / 256)
+                and obj_y(0) == 0x168,
+                string.format("%s: player at X $%04X Y $%04X map offset %d, expected X $%04X-$%04X",
+                              what, x, obj_y(0), obj(O_MAPOFS, 0), lo, hi or lo))
+end
+
+-- Holds the buttons 30 more frames, with the player stopped by a door at X:
+-- as at a wall, he must stand there, without horizontal speed or
+-- acceleration, rather than start running into it again
+local function standing_at(x, btns, what)
+    player_at(x, what)
+    for i = 1, 30 do
+        hold(1, btns, what)
+        player_at(x, what)
+        local moving = false
+        for _, t in ipairs(O_X_MOTION) do
+            moving = moving or obj(t, 0) ~= 0
+        end
+        check_state(obj(O_ACTION, 0) == OE_PLAYERSTAND and not moving,
+                    string.format("%s: player not standing still (action %d, speed $%02X.%02X, "
+                                  .. "acceleration $%02X.%02X)", what, obj(O_ACTION, 0),
+                                  obj(3, 0), obj(5, 0), obj(7, 0), obj(9, 0)))
+    end
+end
+
+-- The left door closed on the player at X $10; it pushes him past X $25
+step(20)
+check_state(clear_of_doors() and obj_x(0) <= 0x27,
+            string.format("the left door left the player at X $%04X", obj_x(0)))
+checkpoint("boss0_door_closes")
+
+-- Keep the boss still, out of the way: it hurts the player only from its
+-- action, and its doors stay closed while it is alive
+set_obj(O_ACTION, boss.slot, OE_IDLE)
+for _, t in ipairs(O_MOTION) do
+    set_obj(t, boss.slot, 0)
+end
+
+hold(180, {left = true}, "holding left into the left door")
+standing_at(0x25, {left = true}, "left door")
+checkpoint("boss0_left_door")
+hold(300, {right = true}, "holding right into the right door")
+standing_at(0x1DB, {right = true}, "right door")
+checkpoint("boss0_right_door")
+hold(20, {left = true}, "walking away from the right door")
+check_state(obj_x(0) < 0x1DB - 10, "the player could not walk away from the right door")
+
+-- The left door moved to the 256-pixel boundary between the room's two
+-- screens (map offsets 2 and 3): walking into it, and being pushed out of it
+-- across the boundary both ways, must keep the player's X, map offset and
+-- height right
+local function place_left_door(x, keep_left)
+    set_obj(O_XLO, doors.left, x % 256)
+    set_obj(O_XHI, doors.left, math.floor(x / 256))
+    set_obj(O_MAPOFS, doors.left, 2 + math.floor(x / 256))
+    set_obj(O_VAR0, doors.left, keep_left and 1 or 0)
+end
+place_left_door(0x0F8, false) -- keeps the player at X $105 or more
+hold(150, {left = true}, "holding left into a door at X $0F8")
+standing_at(0x105, {left = true}, "door at X $0F8")
+checkpoint("boss0_door_at_256_right")
+place_left_door(0x108, true) -- at X $0FB or less: pushes him back across
+step(10)
+player_at(0x0F9, "pushed left across X $100", 0x0FB)
+hold(60, {right = true}, "holding right into a door at X $108")
+standing_at(0x0FB, {right = true}, "door at X $108")
+checkpoint("boss0_door_at_256_left")
+place_left_door(0x0F8, false) -- and forward across again
+step(10)
+player_at(0x105, "pushed right across X $100", 0x107)
+hold(30, {left = true}, "holding left into a door at X $0F8 again")
+standing_at(0x105, {left = true}, "door at X $0F8 again")
 
 -- ============================================================================
 -- Record or Verify Checkpoints
