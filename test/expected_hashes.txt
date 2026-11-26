@@ -104,3 +104,9 @@ credits_scroll_1         6ba1daf0c50d32cc
 credits_scroll_1.apu     9d45015b377110da
 credits_scroll_2         513cc454c94bcb17
 credits_scroll_2.apu     3d4e15841d9dd0de
+building_sect0_from_ruins e5e00884d0b6d85c
+building_sect0_from_ruins.apu c8c2b7220fef9b36
+ruins_from_building_sect0 2cb540d6430c43bb
+ruins_from_building_sect0.apu 52856217afe9ab02
+building_sect1_from_ruins 05ea53b51b1ebe41
+building_sect1_from_ruins.apu 475196d60a6607aa

@@ -80,8 +80,10 @@ changes; edit the source, not the generated file:
 
 Some map sections have hand edits on top of the converter's output, kept in a
 `.patch` next to the `.inc`; the Makefile explains how to change one. The
-other songs are edited in their `.inc` files; their `.xm` files are for
-reference.
+build then checks that every room's object records end exactly at the room's
+`$FF`, with the bytes each object type's constructor reads; those sizes, in
+`tools/checkobjs.py`, are checked against the constructors' code. The other
+songs are edited in their `.inc` files; their `.xm` files are for reference.
 
 ## Credits
 

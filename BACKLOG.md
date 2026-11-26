@@ -2,7 +2,8 @@
 
 Consolidated gameplay and architecture review findings, 2026-11-26.
 Source locations refer to `961ad69`.
-All tasks below are open; creating this backlog does not implement them.
+All tasks below are open except NT-010, which is done; creating this backlog
+did not implement them.
 
 Priorities: **P1** affects ordinary play; **P2** covers rare failures, boundary
 conditions, and gameplay decisions; **P3** covers dormant features or optional
@@ -18,7 +19,19 @@ encounters the condition.
 
 ### NT-010 — Repair malformed Building item records
 
-- [ ] Supply valid item variants in map patches and validate the resulting records.
+- [x] Supply valid item variants in map patches and validate the resulting records.
+
+**Resolution:** Done, by removing the nine malformed item records instead of
+supplying variants. Their intended items are unknown, and giving them variants
+would invent gameplay and share collection flags with other items; git keeps
+them for later design work. The valid variant-0 item in `bdSect22` is unchanged,
+and the CD-ROM decision stays with NT-011. `tools/checkobjs.py` now runs in every
+build. It walks every patched room's records to its `$FF` using each
+constructor's payload length, checks those lengths against the constructors'
+code, and rejects item variants outside 0–7. Test scenario 13 presses Up at the
+City Ruins starting doorway into Building section 0, takes section 0's door back
+to the Ruins' room-0 doorway, and enters section 1 from warp 19. It fails on
+the old maps.
 
 **Severity:** bug; game hangs. **Evidence:** CONFIRMED by direct FCEUX tests
 loading valid saves into Building sections 0 and 1, plus an inspected FCEUX
@@ -177,10 +190,12 @@ must follow the chosen policy, and the removed slot must remain reusable.
 - [ ] Give allocation an explicit failure result and handle it at every caller.
 
 **Severity:** risk; potential player-state corruption. **Evidence:** SUSPECTED;
-no full-table reproduction recorded here.
+no full-table reproduction recorded here. The two record-skip defects below are
+verified in source only.
 **Sources:** [engine/obj.asm](engine/obj.asm), `FindObjSlot`, line 204, and
 `SpawnObject`, line 339; [engine/renderer.asm](engine/renderer.asm), flagged-object
-loading, line 373; [engine/enemy.asm](engine/enemy.asm), `LoadBlockingDoor`,
+loading, line 373, capacity skip, line 337, and flagged skip, line 370;
+[engine/enemy.asm](engine/enemy.asm), `LoadBlockingDoor`,
 line 331; [area/boss1/b1Action.inc](area/boss1/b1Action.inc), `Boss1Main`, line 158.
 
 When slots 1–23 are occupied, `FindObjSlot` returns X=0, the player's slot.
@@ -197,10 +212,23 @@ Apply the intended reserve/eviction policy to flagged map objects too; their
 current path bypasses the unflagged path's capacity check. Preserve the map
 record cursor and flag assignment when skipping or replacing an object.
 
+`HSGE_LoadObjects` already loses that cursor on both of its skip paths, because
+neither skips the constructor's payload. With `ObjCount` at 21 or more, the
+capacity skip (line 337) passes over an object of type 4 or above by its type
+and position only. An item's variant byte or an NPC's three script and frame
+bytes are then read as the next record: the same failure as NT-010. A flagged
+record whose flag is set (line 370) skips its flag and position but not its
+payload. No current flagged record has a payload (the only one is Boss 0's),
+and `tools/checkobjs.py` does not reject one. Skipping needs each type's payload
+length; keep it consistent with `PAYLOAD` in `tools/checkobjs.py`.
+
 **Acceptance:** Fill all non-player slots and exercise each creation path;
 slot 0 stays unchanged, counters remain correct, and execution continues.
-Free one slot and verify successful reuse. Complete this before enabling
-Boss 1 or adding denser encounters.
+Free one slot and verify successful reuse. Skip an item and an NPC both when
+capacity is exhausted and as flagged records whose flag is set; each skip must
+leave the cursor at the next record, so the following object still loads and
+the room's records parse to `$FF`. Complete this before enabling Boss 1 or
+adding denser encounters.
 
 ### NT-005 — Prevent defense overflow on level-up
 
@@ -397,7 +425,7 @@ follow the gameplay fixes.
 For each fix, retain a focused reproduction that fails before and passes after.
 Use state assertions for doors, object counts, and stats, rather than relying
 only on screen hashes. Build normal and `DEMOREC` configurations without warnings
-and run the existing 106-checkpoint suite. Review intentional screen/audio
+and run the existing regression suite (112 checkpoints since NT-010). Review intentional screen/audio
 changes before recording new hashes. Keep unrelated fixes separate.
 
 ## Review notes and exclusions

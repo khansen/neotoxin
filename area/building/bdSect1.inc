@@ -11,7 +11,7 @@ building_sect1_room0:
 .db $4C,$41,$41,$41,$41,$41,$41,$41
 .db $4C,$0D,$0D,$0D,$0D,$0D,$0D,$0D
 ; building_sect1_room0_objects:
-.db $02,$A7,$00,$15,$04,$BC
+.db $02,$A7,$00,$15
 .db $FF
 building_sect1_room1:
 .db $4C,$77,$77,$77,$77,$77,$77,$4C
@@ -23,7 +23,6 @@ building_sect1_room1:
 .db $0F,$6A,$69,$66,$68,$68,$65,$6A
 .db $00,$41,$41,$41,$41,$41,$41,$41
 ; building_sect1_room1_objects:
-.db $04,$3B
 .db $FF
 building_sect1_room2:
 .db $4C,$77,$77,$77,$77,$77,$77,$4C
@@ -35,7 +34,6 @@ building_sect1_room2:
 .db $52,$4D,$69,$6A,$4D,$52,$69,$0E
 .db $41,$41,$41,$41,$41,$41,$41,$00
 ; building_sect1_room2_objects:
-.db $04,$D4
 .db $FF
 building_sect1_room3:
 .db $4C,$77,$77,$77,$77,$77,$77,$4C

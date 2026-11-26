@@ -4,8 +4,9 @@
 -- Base, City Ruins (including the 827-frame recorded demo input stream from
 -- data/demo.dat), the Boss 0 fight, Title Attract-Mode Demo (two loops),
 -- Power Plant, the Boss 1 area, Level-Up, Game Over & Continue, Save Point
--- Terminal, and the End Credits Scroller, verifying 256x240 screen hashes and
--- the APU sound register writes at each checkpoint.
+-- Terminal, the End Credits Scroller, and the Building sections entered from
+-- City Ruins, verifying 256x240 screen hashes and the APU sound register writes
+-- at each checkpoint.
 --
 -- Every scenario after the first starts with emu.poweron() rather than
 -- emu.softreset(): a soft reset keeps the CPU/PPU phase left behind by the
@@ -789,6 +790,36 @@ checkpoint("credits_scroll_1")
 step(400)
 check_state(memory.readbyte(main_routine_zp) == 19, "Expected mrCreditsMain (19), got " .. memory.readbyte(main_routine_zp))
 checkpoint("credits_scroll_2")
+
+-- ============================================================================
+-- Scenario 13: Building Sections 0 and 1 Through Their City Ruins Doors
+-- ============================================================================
+-- The City Ruins start (warp 0) is in the doorway to Building section 0, whose
+-- own door leads to the Ruins' other door into it (warp 21); warp 19 is in the
+-- doorway to section 1. Both sections once hung while loading, because their
+-- item records lacked the item variant byte.
+local function enter_door(id)
+    tap("up", 2, 150)
+    check_state(memory.readbyte(main_routine_zp) == 4,
+                id .. ": expected mrArea2DMain (4), got " .. memory.readbyte(main_routine_zp))
+    checkpoint(id)
+end
+
+local function load_ruins_warp(warp)
+    power_on()
+    step(90)
+    write_wram_slot(1, 0, 0, warp, 0)
+    tap("start", 2, 120)
+    tap("down", 2, 20)
+    tap("start", 2, 30)
+    tap("start", 2, 120)
+end
+
+load_ruins_warp(0)
+enter_door("building_sect0_from_ruins")
+enter_door("ruins_from_building_sect0")
+load_ruins_warp(19)
+enter_door("building_sect1_from_ruins")
 
 -- ============================================================================
 -- Record or Verify Checkpoints

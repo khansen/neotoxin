@@ -140,13 +140,22 @@ GEN_DATS = data/dialog.dat data/name2.dat data/select22.dat
 
 GEN_MUSIC = music/neox009.inc
 
+# Written when tools/checkobjs.py has passed (see its rule below).
+OBJECTS_CHECKED = $(BUILD_DIR)/objects-checked
+
+# Every assembly source and header of the linked code, for tools/checkobjs.py
+# to find the routines that read object data.
+CODE_SOURCES = $(sort $(wildcard *.asm *.h \
+    $(foreach d,$(SRCDIRS),$(d)/*.asm $(d)/*.inc $(d)/*.h $(d)/*/*.asm $(d)/*/*.inc $(d)/*/*.h)) \
+    $(GEN_MAPS))
+
 all: $(TOOLS) $(BINFILE)
 
 # Never leave a half-written generated file (e.g. a converter's error message
 # redirected into a tracked .inc) behind with a fresh timestamp.
 .DELETE_ON_ERROR:
 
-$(BINFILE): $(OBJS) $(HEADERFILE) $(SCRIPTFILE) $(CHRFILES)
+$(BINFILE): $(OBJS) $(HEADERFILE) $(SCRIPTFILE) $(CHRFILES) $(OBJECTS_CHECKED)
 	$(XLNK) $(SCRIPTFILE) -o $@
 	@echo '$(AFLAGS_RECORD)' > $(AFLAGS_STAMP)
 
@@ -265,6 +274,14 @@ area/building/bdSave%.inc: area/building/building_save%.nga tools/nga2asm
 	$(MAP_RECIPE)
 
 $(PATCHED_MAPS): %.inc: %.patch
+
+# Every room's object records, after patching, must end exactly at its $FF: a
+# record missing a byte its constructor reads (an item's variant, say) makes
+# the game load the next room's data as objects and crash. The constructors'
+# payload sizes are checked against the code.
+$(OBJECTS_CHECKED): tools/checkobjs.py $(CODE_SOURCES) | $(BUILD_DIR)
+	@python3 tools/checkobjs.py $(sort $(dir $(wildcard area/*/*Obj.inc))) --code $(CODE_SOURCES)
+	@touch $@
 
 # The player-hurt sound is synthesized (deterministic, so the committed copy
 # is reproduced exactly).
