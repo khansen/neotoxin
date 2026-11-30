@@ -6,7 +6,8 @@
 -- Power Plant, the Boss 1 area, Level-Up, Game Over & Continue, Save Point
 -- Terminal, the End Credits Scroller, the Building sections entered from City
 -- Ruins, and Boss 0's closed doors, verifying 256x240 screen hashes and the APU
--- sound register writes at each checkpoint.
+-- sound register writes at each checkpoint. Simultaneous jump inputs also have
+-- state assertions under low and high ceilings and at a manual doorway.
 --
 -- Every scenario after the first starts with emu.poweron() rather than
 -- emu.softreset(): a soft reset keeps the CPU/PPU phase left behind by the
@@ -856,16 +857,20 @@ tap("start", 2, 120)
 
 local boss = find_boss0()
 -- OBJ tables (engine/obj.h), by their order
-local O_TYPE, O_ACTION, O_RANGEX, O_RANGEY, O_MAPOFS, O_VAR0 = 0, 2, 11, 12, 25, 27
+local O_TYPE, O_STATE, O_ACTION, O_RANGEX, O_RANGEY, O_MAPOFS, O_VAR0 = 0, 1, 2, 11, 12, 25, 27
+local O_SPEEDX, O_SPEEDY, O_SPEEDXFRAC, O_SPEEDYFRAC = 3, 4, 5, 6
+local O_ACCELX, O_ACCELY, O_ACCELXFRAC, O_ACCELYFRAC = 7, 8, 9, 10
 local O_XLO, O_XHI, O_YLO, O_YHI = 19, 20, 21, 22
-local O_MOTION = {3, 4, 5, 6, 7, 8, 9, 10} -- speeds and accelerations
-local O_X_MOTION = {3, 5, 7, 9} -- horizontal speed and acceleration
+local O_MOTION = {O_SPEEDX, O_SPEEDY, O_SPEEDXFRAC, O_SPEEDYFRAC,
+                  O_ACCELX, O_ACCELY, O_ACCELXFRAC, O_ACCELYFRAC}
+local O_X_MOTION = {O_SPEEDX, O_SPEEDXFRAC, O_ACCELX, O_ACCELXFRAC}
 local function obj(t, slot) return memory.readbyte(boss.tables + t * 24 + slot) end
 local function set_obj(t, slot, v) memory.writebyte(boss.tables + t * 24 + slot, v) end
 local function obj_x(slot) return obj(O_XLO, slot) + obj(O_XHI, slot) * 256 end
 local function obj_y(slot) return obj(O_YLO, slot) + obj(O_YHI, slot) * 256 end
 local OT_BLOCKINGDOOR, OE_BLOCKINGDOORMAIN, OE_IDLE, MR_SCRIPTMAIN = 7, 14, 16, 25
 local OE_PLAYERSTAND = 0
+local OE_PLAYERRUN, OE_PLAYERJUMP, OE_PLAYERFALL, OE_PLAYERDUCK = 1, 2, 3, 5
 
 -- Stand at the entrance through the intro, advancing its dialogue
 local intro_frames = 0
@@ -941,7 +946,8 @@ local function standing_at(x, btns, what)
         check_state(obj(O_ACTION, 0) == OE_PLAYERSTAND and not moving,
                     string.format("%s: player not standing still (action %d, speed $%02X.%02X, "
                                   .. "acceleration $%02X.%02X)", what, obj(O_ACTION, 0),
-                                  obj(3, 0), obj(5, 0), obj(7, 0), obj(9, 0)))
+                                  obj(O_SPEEDX, 0), obj(O_SPEEDXFRAC, 0),
+                                  obj(O_ACCELX, 0), obj(O_ACCELXFRAC, 0)))
     end
 end
 
@@ -992,6 +998,129 @@ step(10)
 player_at(0x105, "pushed right across X $100", 0x107)
 hold(30, {left = true}, "holding left into a door at X $0F8 again")
 standing_at(0x105, {left = true}, "door at X $0F8 again")
+
+-- ============================================================================
+-- Scenario 15: Simultaneous Inputs When Starting a Jump
+-- ============================================================================
+-- Reuse the quiet Boss 0 room (the boss is idle), restoring its left door.
+-- The doorway has a low ceiling; the middle of the room has room for a full
+-- jump. Save each standing state so every input case starts identically.
+-- These are RAM assertions only, after the last screen/audio checkpoint:
+-- restoring a savestate also rewinds FCEUX's frame counter.
+do
+    place_left_door(0x18, false)
+    hold(180, {left = true}, "jump fixture: left door")
+    step(40)
+    player_at(0x25, "low-ceiling jump fixture")
+    check_state(obj(O_ACTION, 0) == OE_PLAYERSTAND, "low-ceiling fixture is not standing")
+    local low = savestate.create()
+    savestate.save(low)
+
+    step(50, {right = true})
+    step(40)
+    check_state(obj_x(0) > 0x60 and obj_x(0) < 0x120 and obj_y(0) == 0x168
+                and obj(O_ACTION, 0) == OE_PLAYERSTAND, "high-ceiling fixture is not standing")
+    local high = savestate.create()
+    savestate.save(high)
+
+    local cases = {
+        {name = "stationary", buttons = {A = true}, frames = 30},
+        {name = "A+Down", buttons = {A = true, down = true}, frames = 30},
+        {name = "A+Left", buttons = {A = true, left = true}, frames = 30, direction = "left"},
+        {name = "A+Right", buttons = {A = true, right = true}, frames = 30, direction = "right"},
+        {name = "A+Down released", buttons = {A = true, down = true}, frames = 1},
+        {name = "A released", buttons = {A = true}, frames = 1},
+        {name = "running", buttons = {A = true, right = true}, frames = 30, running = true},
+    }
+    local heights = {}
+    for _, fixture in ipairs({{name = "low", state = low}, {name = "high", state = high}}) do
+        heights[fixture.name] = {}
+        for _, case in ipairs(cases) do
+            savestate.load(fixture.state)
+            if case.running then
+                step(8, {right = true})
+                check_state(obj(O_ACTION, 0) == OE_PLAYERRUN, "running-jump fixture is not running")
+            end
+            local label = fixture.name .. " ceiling, " .. case.name
+            local floor_y, start_x = obj_y(0), obj_x(0)
+            step(1, case.buttons)
+            check_state(obj(O_ACTION, 0) == OE_PLAYERJUMP
+                        and obj(O_SPEEDY, 0) == 0xFC and obj(O_SPEEDYFRAC, 0) == 0
+                        and obj(O_RANGEY, 0) == 23,
+                        label .. ": input overwrote the jump")
+            if not case.running then
+                check_state(obj_x(0) == start_x and obj_y(0) == floor_y,
+                            label .. ": jump moved the player one frame early")
+            end
+            if case.direction then
+                local left = case.direction == "left"
+                check_state(obj(O_STATE, 0) % 2 == (left and 1 or 0)
+                            and obj(O_ACCELX, 0) == (left and 0xFF or 0)
+                            and obj(O_ACCELXFRAC, 0) == (left and 0xD0 or 0x30),
+                            label .. ": facing or acceleration was not applied on the first frame")
+            end
+            local top_y, gravity = floor_y, false
+            for frame = 2, 120 do
+                step(1, frame <= case.frames and case.buttons or {})
+                check_state(memory.readbyte(main_routine_zp) == 4, label .. ": left the room")
+                local y, action = obj_y(0), obj(O_ACTION, 0)
+                top_y = math.min(top_y, y)
+                gravity = gravity or obj(O_ACCELY, 0) ~= 0 or obj(O_ACCELYFRAC, 0) ~= 0
+                if y < floor_y then
+                    check_state(action == OE_PLAYERJUMP or action == OE_PLAYERFALL,
+                                label .. ": airborne in action " .. action)
+                end
+            end
+            check_state(floor_y - top_y > 4 and gravity and obj_y(0) == floor_y
+                        and obj(O_ACTION, 0) == OE_PLAYERSTAND and obj(O_RANGEY, 0) == 23,
+                        label .. ": jump was cut short or did not land normally")
+            heights[fixture.name][case.name] = floor_y - top_y
+            log(string.format("OK   jump input: %s (height %d)", label, floor_y - top_y))
+        end
+    end
+    check_state(heights.low.stationary < heights.high.stationary,
+                "jump fixtures did not exercise different ceiling heights")
+    check_state(heights.high["A released"] < heights.high.stationary,
+                "releasing A did not shorten the jump")
+    for _, ceiling in ipairs({"low", "high"}) do
+        check_state(heights[ceiling]["A+Down"] == heights[ceiling].stationary
+                    and heights[ceiling]["A+Down released"] == heights[ceiling]["A released"],
+                    ceiling .. " ceiling: Down changed jump height")
+    end
+
+    -- Down alone must still duck, and releasing it must restore the player.
+    savestate.load(high)
+    local floor_y = obj_y(0)
+    step(10, {down = true})
+    check_state(obj(O_ACTION, 0) == OE_PLAYERDUCK and obj(O_RANGEY, 0) == 17 and obj_y(0) == floor_y + 6,
+                "Down alone no longer ducks normally")
+    step(2)
+    check_state(obj(O_ACTION, 0) == OE_PLAYERSTAND and obj(O_RANGEY, 0) == 23
+                and obj_y(0) == floor_y, "releasing Down did not restore standing")
+    log("OK   jump input: Down alone still ducks and releases")
+
+    -- City Ruins starts in a manual doorway: A+Up must jump without starting
+    -- the warp. Up on its own after landing must still enter Building.
+    load_ruins_warp(0)
+    check_state(obj(O_ACTION, 0) == OE_PLAYERSTAND, "doorway jump fixture is not standing")
+    floor_y = obj_y(0)
+    step(1, {A = true, up = true})
+    check_state(memory.readbyte(main_routine_zp) == 4 and obj(O_ACTION, 0) == OE_PLAYERJUMP,
+                "A+Up started an interaction instead of preserving the jump")
+    -- Release A early to stay below the ledge above this doorway, keeping
+    -- Up held to check that it does not start an interaction during the jump.
+    for frame = 2, 120 do
+        step(1, frame <= 30 and {up = true} or {})
+        check_state(memory.readbyte(main_routine_zp) == 4, "A+Up entered the doorway")
+    end
+    check_state(obj_y(0) == floor_y and obj(O_ACTION, 0) == OE_PLAYERSTAND,
+                string.format("A+Up did not land normally (Y $%04X, expected $%04X; action %d)",
+                              obj_y(0), floor_y, obj(O_ACTION, 0)))
+    tap("up", 2, 150)
+    check_state(memory.readbyte(main_routine_zp) == 4 and obj_y(0) ~= floor_y,
+                "Up alone did not load Building after the jump")
+    log("OK   jump input: A+Up jumps; Up alone still enters the door")
+end
 
 -- ============================================================================
 -- Record or Verify Checkpoints

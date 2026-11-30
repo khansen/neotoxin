@@ -2,8 +2,8 @@
 
 Consolidated gameplay and architecture review findings, 2026-11-26.
 Source locations refer to `961ad69`.
-All tasks below are open except NT-010 and NT-001, which are done; creating
-this backlog did not implement them.
+All tasks below are open except NT-010, NT-001 and NT-002, which are done;
+creating this backlog did not implement them.
 
 Priorities: **P1** affects ordinary play; **P2** covers rare failures, boundary
 conditions, and gameplay decisions; **P3** covers dormant features or optional
@@ -141,7 +141,22 @@ warp/door slot ordering and moving away from a closed door.
 
 ### NT-002 — Prevent later input checks from overwriting a new jump
 
-- [ ] Resolve competing jump, movement, and duck transitions consistently.
+- [x] Preserve a new standing jump while applying horizontal input.
+
+**Resolution:** Done. Once `CheckJump` selects jumping from standing,
+`PlayerStand` applies horizontal air control and returns before later checks
+can replace the action. A new standing jump takes priority over ducking,
+ladder input and Up interactions, with facing and acceleration applied on the
+same frame. `PlayerRun` still checks ducking, doors and ladders before jumping;
+changing the running transition order is a separate follow-up.
+
+Scenario 15 tests stationary and running jumps, A+Left/Right, held and released
+A+Down, early release of A, ordinary ducking, and A+Up at a manual doorway.
+It uses low- and high-ceiling fixtures, checks gravity and landing, and verifies
+that Up alone still enters the door afterward. The old ROM fails the A+Down
+case; a mutation that omits initial horizontal control fails A+Left. All 124
+existing screen/audio hashes, including the demo replay and attract mode,
+are unchanged.
 
 **Severity:** bug. **Evidence:** CONFIRMED with ordinary controller input for
 A+left/right; inspected FCEUX reproduction logs also confirm A+Down.

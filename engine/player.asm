@@ -48,7 +48,13 @@ ProjectileCount     .byte
 .proc PlayerStand
     jsr     CheckFire
     jsr     CheckJump
-    jsr     CheckDuck
+    lda     OBJ_Action
+    cmp     #OE_PLAYERJUMP
+    bne     +
+    ; A new jump wins over ducking or interacting. Apply horizontal input
+    ; now, without letting CheckBeginRun replace the jumping action.
+    jmp     CheckMoveJump
+  + jsr     CheckDuck
     jsr     CheckManualWarp
     jsr     CheckLadder
     jmp     CheckBeginRun
