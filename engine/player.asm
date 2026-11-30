@@ -73,15 +73,15 @@ ProjectileCount     .byte
     lda     ObjCount
     cmp     #MAX_OBJECTS-1
     bcs     +
-    ; missile fire OK
+    ldy     #OT_PROJECTILE
+    jsr     SpawnObject
+    bcs     +               ; count and firing pose change only on success
+    inc     ProjectileCount
     lda     OBJ_Action
     cmp     #OE_PLAYERRUN
-    beq     ++
+    beq     +
     lda     #1
-    jsr     ANIM_SetCel
- ++ inc     ProjectileCount
-    ldy     #OT_PROJECTILE
-    jmp     SpawnObject
+    jmp     ANIM_SetCel
   + rts
 .endp
 

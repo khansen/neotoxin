@@ -9,8 +9,9 @@
 -- sound register writes at each checkpoint. Simultaneous jump inputs also have
 -- state assertions under low and high ceilings and at a manual doorway. Health
 -- pickups are checked for correct lifetime, removal, health and slot reuse.
+-- objects.lua finally checks allocation failures and map-record skipping.
 --
--- Every scenario after the first starts with emu.poweron() rather than
+-- Independent gameplay scenarios start with emu.poweron() rather than
 -- emu.softreset(): a soft reset keeps the CPU/PPU phase left behind by the
 -- previous scenario, so a change in one scenario could alter the IRQ timing
 -- (see hash_gd) of every later one. Battery-backed WRAM survives a power cycle.
@@ -1241,6 +1242,10 @@ do
         log("OK   health pickup: " .. case.name)
     end
 end
+
+-- Scenario 17: Full object tables and map-record skipping. Run last: the
+-- controlled routine calls stop normal gameplay and use private WRAM scratch.
+dofile(test_dir .. "/objects.lua")({check = check_state, log = log, step = step, tables = boss.tables})
 
 -- ============================================================================
 -- Record or Verify Checkpoints

@@ -40,6 +40,11 @@ and the sound at each checkpoint with `test/expected_hashes.txt`. Before that,
 (`tools/checkobjs.py`) on edited copies of the sources, each of which it must
 reject, or accept, as the case says.
 
+The emulator also checks gameplay state for simultaneous jump inputs and health
+pickups. `test/objects.lua` then exercises the ROM's allocation and map loading
+routines with controlled full object tables and skipped records, including boss
+door allocation failures. These cases run after the screen/audio checkpoints.
+
 | Variable | Effect |
 |---|---|
 | `FCEUX_BIN` | FCEUX executable (default: `fceux` on `PATH`) |

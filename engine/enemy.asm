@@ -332,6 +332,7 @@ Random              .byte   ; RND state
 ; In: A = %yyyyxxxx (map)
 ;     Y = %yyyyxxxx (room)
 ;     X = the calling object's slot
+; Out: X preserved, C=0 if loaded, C=1 if full; no object is changed on failure.
 
 .proc LoadBlockingDoor
     pha
@@ -346,6 +347,7 @@ Random              .byte   ; RND state
     txa
     pha
     jsr     FindObjSlot
+    bcs     @@Full
     tya
     ldy     #OT_BLOCKINGDOOR
     jsr     LoadObject
@@ -362,6 +364,12 @@ Random              .byte   ; RND state
     sta     DoorsActive     ; turn the door checks on
     tya
     tax
+    clc
+    rts
+@@Full:
+    pla
+    tax
+    sec
     rts
 .endp
 

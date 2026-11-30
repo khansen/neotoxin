@@ -69,6 +69,11 @@ OE_BOSS0MAIN            EQU 22
 ; ============
 
 .proc Boss0Startup
+    jsr     CountFreeObjSlots
+    cmp     #2
+    bcs     +
+    jmp     @@ResumePlayer  ; retry next update; no partial pair of doors
+  +
     ; load left door
     lda     #$10
     ldy     #$61
@@ -90,7 +95,14 @@ OE_BOSS0MAIN            EQU 22
     ;
     lda     #OE_BOSS0MAIN
     sta     OBJ_Action,x
+@@ResumePlayer:
+    ; Restore control once after the intro. Later retries must not replace
+    ; a jump, hurt reaction or other action the player has since started.
+    lda     OBJ_Action
+    cmp     #OE_IDLE
+    bne     +
     jmp     PlayerControl
+  + rts
 .endp
     
 ;-----------------------------------------------------------------------------

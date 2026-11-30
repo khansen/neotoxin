@@ -38,6 +38,7 @@ OBJ             .obj_table
 .public RemoveObject
 .public OBJ_CalcMapOfs
 .public FindObjSlot
+.public CountFreeObjSlots
 .public GoCodePtr
 .public OBJ_IncY
 .public OBJ_DecY
@@ -199,7 +200,8 @@ OBJ             .obj_table
 
 ; FindObjSlot
 ; ===========
-; Find 1st available object slot.
+; Find the highest free non-player slot. A and Y are preserved.
+; Out: C=0, X=1..MAX_OBJECTS-1 on success; C=1, X=$FF if full.
 
 .proc FindObjSlot
     pha     ; don't want to destroy Acc
@@ -208,8 +210,30 @@ OBJ             .obj_table
     bmi     +   ; bit 7 set means slot is available
     dex     ; try next slot
     bne     -
-    ; no slots left!!! CRISIS
+    dex                     ; $FF, never the player slot
+    pla
+    sec
+    rts
   + pla
+    clc
+    rts
+.endp
+
+; Count free non-player slots without relying on ObjCount. Preserve X.
+; Boss 0 needs two doors at once before it can start the fight.
+.proc CountFreeObjSlots
+    txa
+    pha
+    ldx     #MAX_OBJECTS-1
+    ldy     #0
+  - lda     OBJ_Type,x
+    bpl     +
+    iny
+  + dex
+    bne     -
+    pla
+    tax
+    tya
     rts
 .endp
 
@@ -335,11 +359,13 @@ OBJ             .obj_table
 ;
 ; In: Y = object type to spawn
 ;     X = spawning object
+; Out: X preserved, C=0 if spawned, C=1 if full (no objects/counters changed).
 
 .proc SpawnObject
     txa
     pha     ; save spawning object
     jsr     FindObjSlot
+    bcs     @@Full
     inc     ObjCount
     tya
     sta     OBJ_Type,x
@@ -351,6 +377,12 @@ OBJ             .obj_table
     jsr     ExecObjConstr
     pla
     tax     ; restore
+    clc
+    rts
+@@Full:
+    pla
+    tax
+    sec
     rts
 .endp
 

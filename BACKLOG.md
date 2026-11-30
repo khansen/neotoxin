@@ -2,8 +2,8 @@
 
 Consolidated gameplay and architecture review findings, 2026-11-26.
 Source locations refer to `961ad69`.
-All tasks below are open except NT-010, NT-001, NT-002 and NT-003, which are
-done; creating this backlog did not implement them.
+All tasks below are open except NT-010, NT-001, NT-002, NT-003 and NT-004,
+which are done; creating this backlog did not implement them.
 
 Priorities: **P1** affects ordinary play; **P2** covers rare failures, boundary
 conditions, and gameplay decisions; **P3** covers dormant features or optional
@@ -235,11 +235,38 @@ must follow the chosen policy, and the removed slot must remain reusable.
 
 ### NT-004 — Make object allocation fail safely when all slots are occupied
 
-- [ ] Give allocation an explicit failure result and handle it at every caller.
+- [x] Give allocation an explicit failure result and handle it at every caller.
 
-**Severity:** risk; potential player-state corruption. **Evidence:** SUSPECTED;
-no full-table reproduction recorded here. The two record-skip defects below are
-verified in source only.
+**Resolution:** Done. `FindObjSlot` returns carry set and X=`$FF` when full;
+`SpawnObject` and `LoadBlockingDoor` return without changing objects or counts.
+A failed shot does not change the projectile count or firing pose. Map loading
+applies the same three-slot reserve and replacement policy to flagged and
+unflagged records, and cannot evict a blocking door. Both skip paths consume
+the complete constructor payload. The build checker verifies the runtime skip
+table against every area's constructors, so adding a payload cannot silently
+leave skipping out of sync.
+
+Boss startup retries when space becomes available, returning player control
+while it waits. Boss 0 checks for two free slots before creating either door,
+so retries cannot accumulate partial pairs. Restoring control happens only
+while the player is idle from the intro; a later retry must preserve any jump
+or other action the player has started.
+
+Before enabling Boss 1, also complete NT-012 below: bosses remain eligible
+for the loader's existing priority-replacement policy.
+
+Scenario 17 (`test/objects.lua`) executes the actual ROM routines with controlled
+full tables and map records. Its 29 cases cover allocation failure, slot reuse,
+projectile counts, both skip paths, subsequent records and `$FF`, flagged loading,
+priority replacement, and both bosses' door retries. Four added checker mutations
+protect the runtime payload lengths. All 124 existing screen/audio hashes and
+the jump and pickup cases are unchanged.
+
+**Severity:** bug; potential player-state corruption. **Evidence:** CONFIRMED
+in controlled FCEUX tests. On the old ROM, full-table projectile, door and flagged
+item creation overwrote slot 0 and raised `ObjCount` from 24 to 25. Capacity skips
+lost record alignment for both items and NPCs; collected flagged versions failed
+to return from the loader. These tests do not establish normal-play frequency.
 **Sources:** [engine/obj.asm](engine/obj.asm), `FindObjSlot`, line 204, and
 `SpawnObject`, line 339; [engine/renderer.asm](engine/renderer.asm), flagged-object
 loading, line 373, capacity skip, line 337, and flagged skip, line 370;
@@ -277,6 +304,36 @@ capacity is exhausted and as flagged records whose flag is set; each skip must
 leave the cursor at the next record, so the following object still loads and
 the room's records parse to `$FF`. Complete this before enabling Boss 1 or
 adding denser encounters.
+
+### NT-012 — Protect bosses from map-loader eviction
+
+- [ ] Exclude bosses from priority replacement before enabling Boss 1.
+
+**Severity:** risk; potentially trapped in a boss room. **Evidence:** SUSPECTED;
+the eviction path is established by source inspection, but the resulting
+closed-door trap has not been reproduced in FCEUX.
+**Sources:** [engine/renderer.asm](engine/renderer.asm),
+`HSGE_LoadObjects` / `@@HSGE_ObjectOverflow`;
+[engine/obj.asm](engine/obj.asm), `RemoveObject`;
+[engine/gbAction.asm](engine/gbAction.asm), `BlockingDoorMain`;
+[area/boss1/b1Action.inc](area/boss1/b1Action.inc), `Boss1Main`.
+
+At the map-loader's reserve threshold, a priority object can replace the
+highest-numbered active object of type 4 or above, except a blocking door.
+Bosses use area-specific type 8 and remain eligible. `RemoveObject` does not
+clear `RoomFlags`, which keeps the doors closed. Boss 1's repeated wave
+spawning could create the capacity pressure for a later warp load to evict
+the boss. This policy predates NT-004; Boss 1 is not placed in the maps yet.
+
+Define eviction eligibility without assuming that type 8 means a boss in
+every area. Preserve replacement of ordinary objects and the safe skip path
+when no eligible object exists.
+
+**Acceptance:** In a controlled crowded boss room, load a priority warp with
+the boss in the highest eligible slot. The boss and closed doors must survive;
+an ordinary candidate may be replaced, with the count still correct. With no
+ordinary candidate, skip the record safely. Defeating the boss must still open
+the exits. Reproduce the original eviction before marking this confirmed.
 
 ### NT-005 — Prevent defense overflow on level-up
 

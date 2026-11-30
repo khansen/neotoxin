@@ -91,6 +91,7 @@ OBJ_Var3                EQU     OBJ.OBJ_Var3
 .extrn RemoveObject:proc
 .extrn OBJ_CalcMapOfs:proc
 .extrn FindObjSlot:proc
+.extrn CountFreeObjSlots:proc
 .extrn GoCodePtr:proc
 .extrn OBJ_IncY:proc
 .extrn OBJ_DecY:proc

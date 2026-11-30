@@ -1,6 +1,7 @@
 .include "game.h"
 .include "engine/hsge.h"
 .include "engine/obj.h"
+.include "engine/gbObj.h"
 .include "engine/attribtable.h"
 .include "game/flags.h"
 .include "engine/nametable.h"
@@ -321,61 +322,71 @@ HSGE            .hsge_state
     ldy     Index
     lda     [HSGE_pObject],y
     bmi     @@HSGE_ObjSpecial
-    sta     Temp2               ; object type
+    sta     Temp2
+    lda     #0
+    sta     Temp3           ; no persistent flag on an ordinary object
+@@HSGE_Allocate:
     lda     ObjCount
-    cmp     #21                 ; no slots available?
+    cmp     #21             ; reserve three slots for dynamic objects
     bcs     @@HSGE_ObjectOverflow
-    jsr     FindObjSlot         ; find available object slot
-    @@HSGE_FoundNewSlot:
+    jsr     FindObjSlot
+    bcs     @@HSGE_ObjectOverflow
+@@HSGE_FoundNewSlot:
+    lda     Temp3
+    sta     OBJ_Flag,x
+    ldy     Index           ; points at type, or at flag for a flagged record
     iny
-    lda     [HSGE_pObject],y    ; position
+    lda     [HSGE_pObject],y
     iny
     sty     Index
-    ldy     Temp2               ; type
+    ldy     Temp2
     jsr     LoadObject
     jmp     @@HSGE_LoadOneObj
-    @@HSGE_ObjectOverflow:        ; make room for object
+@@HSGE_SkipObject:
+    ; Skip position AND constructor payload, for both kinds of record.
+    lda     Index
+    clc
+    adc     #2
+    ldx     Temp2
+    cpx     #8
+    bcs     +               ; area-specific constructors have no payload
+    clc
+    adc     MapObjectPayloadSizes,x
+  + sta     Index
+    jmp     @@HSGE_LoadOneObj
+@@HSGE_ObjectOverflow:
     lda     Temp2
     cmp     #4
-    bcc     +
-    iny
-    iny
-    sty     Index
-    bne     @@HSGE_LoadOneObj
-    ; attempt to find an enemy that can be squeezed out
-  + ldx     #MAX_OBJECTS-1
+    bcs     @@HSGE_SkipObject
+    ; Priority objects can replace an item/NPC/enemy, but never a boss door.
+    ldx     #MAX_OBJECTS-1
   - lda     OBJ_Type,x
     bmi     +
+    cmp     #OT_BLOCKINGDOOR
+    beq     +
     cmp     #4
     bcc     +
     jsr     RemoveObject
     jmp     @@HSGE_FoundNewSlot
   + dex
-    bne -
-    ; no slots available!!
-    rts     ; no option but to stop loading objects
-    @@HSGE_ObjSpecial:
+    bne     -
+    jmp     @@HSGE_SkipObject ; still consume the record if no victim exists
+@@HSGE_ObjSpecial:
     cmp     #$FE
     beq     @@HSGE_RunObjCode
     bcc     @@HSGE_CheckObjFlag
-    rts                         ; $FF = end of object data
-    @@HSGE_CheckObjFlag:
+    rts                     ; $FF terminator
+@@HSGE_CheckObjFlag:
     and     #$7F
-    sta     Temp2               ; type
+    sta     Temp2
     iny
-    lda     [HSGE_pObject],y    ; flag to check
+    lda     [HSGE_pObject],y
+    sta     Temp3
     sty     Index
     jsr     GetStatusFlag
-    beq     +   ; load object only if flag is zero
-    inc     Index
-    inc     Index
-    jmp     @@HSGE_LoadOneObj
-  + jsr     FindObjSlot
-    ldy     Index
-    lda     [HSGE_pObject],y
-    sta     OBJ_Flag,x
-    jmp     @@HSGE_FoundNewSlot
-    @@HSGE_RunObjCode:
+    bne     @@HSGE_SkipObject
+    jmp     @@HSGE_Allocate
+@@HSGE_RunObjCode:
     iny
     lda     [HSGE_pObject],y
     sta     pCode+1
@@ -387,6 +398,12 @@ HSGE            .hsge_state
     jsr     GoCodePtr
     jmp     @@HSGE_LoadOneObj
 .endp
+
+; Bytes after the position, indexed by the eight common object types.
+; tools/checkobjs.py checks this against every area's constructors. Types >=8
+; currently read no payload; extending that format also needs a skip-path update.
+MapObjectPayloadSizes:
+.db 0,0,2,2,1,3,0,0
 
 ; LoadObject
 ; ==========

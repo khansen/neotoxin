@@ -14,7 +14,8 @@ PAYLOAD is checked against the code: a routine that reads the object data,
 or calls, jumps, branches or falls through to one that does, or lists one in
 a table, must be in PAYLOAD with the number of bytes it reads. While a
 constructor runs, Index is the loader's place in the data, so nothing the
-loader calls may change Index except those reads.
+loader calls may change Index except those reads. The runtime skip sizes must
+also match every constructor, including the zero-payload area-specific types.
 
 The tables and rooms must be plain .db and .dw data; anything this does not
 understand is an error, not something to skip.
@@ -255,12 +256,19 @@ def check_room(room, labels, constructors, where):
                          % (data[pos][2], room))
 
 
-def check_area(area_dir):
+def check_area(area_dir, skip_sizes):
     """Checks an area's rooms; returns (rooms checked, constructors)."""
     rel = os.path.relpath(area_dir, ROOT)
     labels = read_area(area_dir)
     try:
         constructors = read_constructors(labels, rel)
+        for obj_type, (name, where) in enumerate(constructors):
+            actual = PAYLOAD.get(name, 0)
+            skipped = skip_sizes[obj_type] if obj_type < len(skip_sizes) else 0
+            if actual != skipped:
+                error(where, "type $%02X (%s) reads %d payload bytes, but the loader "
+                      "skips %d; update the runtime skip format" %
+                      (obj_type, name, actual, skipped))
         maps = [label for label in labels if label.endswith("_maps")]
         if len(maps) != 1:
             raise CheckError("%s: expected one *_maps table, found %d" % (rel, len(maps)))
@@ -481,13 +489,25 @@ def main():
     parser.add_argument("--code", nargs="+", required=True, metavar="SOURCE",
                         help="every assembly source and header linked into the game")
     args = parser.parse_args()
+    routines = read_code([os.path.abspath(p) for p in args.code])
+    sizes = routines.get("MapObjectPayloadSizes", [])
+    skip_sizes = []
+    if len(sizes) == 1:
+        for op, operand, where in sizes[0].stmts:
+            if op != ".db":
+                error(where, "MapObjectPayloadSizes must contain only literal .db bytes")
+            else:
+                skip_sizes.extend(parse_value(v.strip()) for v in operand.split(","))
+    if len(skip_sizes) != 8 or any(n is None or not 0 <= n <= 255 for n in skip_sizes):
+        error("engine/renderer.asm", "MapObjectPayloadSizes must contain eight literal bytes")
+        skip_sizes = [0] * 8
     rooms = 0
     constructors = []
     for d in args.areas:
-        n, c = check_area(os.path.abspath(d.rstrip("/")))
+        n, c = check_area(os.path.abspath(d.rstrip("/")), skip_sizes)
         rooms += n
         constructors += c
-    check_code(read_code([os.path.abspath(p) for p in args.code]), constructors)
+    check_code(routines, constructors)
     for e in dict.fromkeys(errors):
         print(e, file=sys.stderr)
     if errors:

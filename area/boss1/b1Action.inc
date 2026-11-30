@@ -141,11 +141,20 @@ Boss1EyePals:
     lda     #$11
     ldy     #$8E
     jsr     LoadBlockingDoor
-    ; next phase
+    bcc     +
+    jmp     @@ResumePlayer  ; keep startup action and retry when a slot is free
+  + ; next phase
     lda     #OE_BOSS1MAIN
     sta     OBJ_Action,x
     ;
+@@ResumePlayer:
+    ; Restore control once after the intro. Later retries must not replace
+    ; a jump, hurt reaction or other action the player has since started.
+    lda     OBJ_Action
+    cmp     #OE_IDLE
+    bne     +
     jmp     PlayerControl
+  + rts
 .endp
 
 ; Boss1Main
