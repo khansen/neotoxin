@@ -60,6 +60,7 @@ mrMusicPlayerMain       EQU     27
 MR_COUNT                EQU     28      ; number of mr* routines
 
 INITIAL_DEFENSE         EQU     32
+MAX_DEFENSE             EQU     $FF     ; full byte range in the save format
 INITIAL_HEALTH          EQU     24
 INITIAL_MAXHEALTH       EQU     24
 

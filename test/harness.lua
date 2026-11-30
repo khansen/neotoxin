@@ -9,7 +9,8 @@
 -- sound register writes at each checkpoint. Simultaneous jump inputs also have
 -- state assertions under low and high ceilings and at a manual doorway. Health
 -- pickups are checked for correct lifetime, removal, health and slot reuse.
--- objects.lua finally checks allocation failures and map-record skipping.
+-- Controlled ROM tests then check allocation, map-record skipping and defense
+-- at its cap, including damage and save/load behavior.
 --
 -- Independent gameplay scenarios start with emu.poweron() rather than
 -- emu.softreset(): a soft reset keeps the CPU/PPU phase left behind by the
@@ -1243,9 +1244,28 @@ do
     end
 end
 
--- Scenario 17: Full object tables and map-record skipping. Run last: the
--- controlled routine calls stop normal gameplay and use private WRAM scratch.
-dofile(test_dir .. "/objects.lua")({check = check_state, log = log, step = step, tables = boss.tables})
+-- Controlled routine tests run after all screen/audio checkpoints: they stop
+-- normal gameplay and use private WRAM scratch. Each suite gets its own helper.
+local function run_routine_tests(file)
+    local api = {check = check_state, log = log, step = step,
+                 tables = boss.tables, main = main_routine_zp}
+    api.cpu = dofile(test_dir .. "/routines.lua")(api)
+    dofile(test_dir .. "/" .. file)(api)
+end
+
+-- Scenario 17: Full object tables and map-record skipping.
+run_routine_tests("objects.lua")
+
+-- Scenario 18: Defense progression, damage and save compatibility at the cap.
+-- Start a fresh Building fixture; do not inherit Scenario 17's synthetic state.
+power_on()
+step(90)
+write_wram_slot(0, 3, 0, 0, 0)
+tap("start", 2, 120)
+tap("start", 2, 30)
+tap("start", 2, 120)
+check_state(memory.readbyte(main_routine_zp) == 4, "defense fixture did not load")
+run_routine_tests("levelup.lua")
 
 -- ============================================================================
 -- Record or Verify Checkpoints

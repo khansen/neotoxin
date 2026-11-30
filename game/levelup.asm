@@ -169,7 +169,9 @@ LevelUpSprites:
     lda     Defense
     clc
     adc     Level
-    sta     Defense
+    bcc     +
+    lda     #MAX_DEFENSE     ; saturate instead of wrapping the saved byte
+  + sta     Defense
 ;
     lda     #mrLevelUpInit
     sta     MainRoutine

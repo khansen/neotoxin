@@ -4,28 +4,10 @@
 -- Routine signatures are checked for uniqueness; a code-layout change must
 -- update these locators rather than accidentally exercising another routine.
 return function(api)
-    local check, log, step = api.check, api.log, api.step
+    local check, log = api.check, api.log
     local rd, wr = memory.readbyte, memory.writebyte
-    local function word(p) return rd(p) + 256 * rd(p + 1) end
-    local function putword(p, v) wr(p, v % 256); wr(p + 1, math.floor(v / 256)) end
-    local function hexword(v) return string.format('%02X %02X', v % 256, math.floor(v / 256)) end
-    local function find(name, text, first, last)
-        local bytes = {}
-        for token in text:gmatch('%S+') do bytes[#bytes + 1] = tonumber(token, 16) or false end
-        local result
-        for p = first or 0xC000, (last or 0xFFFF) - #bytes + 1 do
-            local matches = true
-            for i, v in ipairs(bytes) do
-                if v and rd(p + i - 1) ~= v then matches = false; break end
-            end
-            if matches then
-                check(not result, 'ambiguous object test signature: ' .. name)
-                result = p
-            end
-        end
-        check(result, 'object test signature not found: ' .. name)
-        return result
-    end
+    local cpu = api.cpu
+    local word, putword, hexword, find, call = cpu.word, cpu.putword, cpu.hexword, cpu.find, cpu.call
     local T, N = api.tables, 24
     local TYPE, STATE, ACTION, FLAG = 0, 1, 2, 16
     local OE_PLAYERSTAND, OE_PLAYERJUMP, OE_IDLE = 0, 2, 16
@@ -55,28 +37,6 @@ return function(api)
     -- their startup routines share that bank, and all three use common doors.
     local fixture = savestate.create()
     savestate.save(fixture)
-    local calls = 0
-    local function call(address, a, x, y)
-        -- Reset the stack for each direct call and save registers/flags at $67F0.
-        local code = {0x78, 0xA2, 0xFF, 0x9A, 0xA9, 0, 0x8D, 0, 0x20,
-                      0x8D, 1, 0x20, 0x8D, 0, 0xE0,
-                      0xA9, a or 0, 0xA2, x or 0, 0xA0, y or 0,
-                      0x20, address % 256, math.floor(address / 256),
-                      0x08, 0x8D, 0xF0, 0x67, 0x8E, 0xF1, 0x67, 0x8C, 0xF2, 0x67,
-                      0x68, 0x8D, 0xF3, 0x67, 0xBA, 0x8E, 0xF4, 0x67,
-                      0xA9, 0xA5, 0x8D, 0xFF, 0x67}
-        local stop = 0x6800 + #code
-        code[#code + 1] = 0x4C; code[#code + 1] = stop % 256
-        code[#code + 1] = math.floor(stop / 256)
-        for i, b in ipairs(code) do wr(0x6800 + i - 1, b) end
-        wr(0x67FF, 0)
-        memory.setregister('pc', 0x6800)
-        step(1)
-        check(rd(0x67FF) == 0xA5, string.format('object routine $%04X did not return', address))
-        check(rd(0x67F4) == 0xFF, 'object routine unbalanced the stack')
-        calls = calls + 1
-        return {a = rd(0x67F0), x = rd(0x67F1), y = rd(0x67F2), carry = rd(0x67F3) % 2}
-    end
     local function reset(occupied)
         savestate.load(fixture)
         for slot = 1, N - 1 do
@@ -246,5 +206,5 @@ return function(api)
     count_is(24); check(obj(TYPE, 23) == OT_DOOR and obj(ACTION, 9) == OE_BOSS1MAIN
                        and obj(ACTION, 0) == OE_PLAYERJUMP, 'Boss 1 did not retry')
     pass('Boss 1 retries after space is freed')
-    log(string.format('OK   %d object allocation cases (%d ROM calls)', cases, calls))
+    log(string.format('OK   %d object allocation cases (%d ROM calls)', cases, cpu.calls()))
 end

@@ -2,8 +2,8 @@
 
 Consolidated gameplay and architecture review findings, 2026-11-26.
 Source locations refer to `961ad69`.
-All tasks below are open except NT-010, NT-001, NT-002, NT-003 and NT-004,
-which are done; creating this backlog did not implement them.
+All tasks below are open except NT-010, NT-001, NT-002, NT-003, NT-004 and
+NT-005, which are done; creating this backlog did not implement them.
 
 Priorities: **P1** affects ordinary play; **P2** covers rare failures, boundary
 conditions, and gameplay decisions; **P3** covers dormant features or optional
@@ -337,7 +337,21 @@ the exits. Reproduce the original eviction before marking this confirmed.
 
 ### NT-005 — Prevent defense overflow on level-up
 
-- [ ] Define and enforce the maximum defense value.
+- [x] Define and enforce the maximum defense value.
+
+**Resolution:** Done. Defense saturates at 255 when adding the new level would
+carry past the saved byte. Gains below the cap are unchanged, and later
+level-ups leave capped defense at 255. The save format still uses one byte;
+this does not change XP comparisons or the level limit tracked in NT-006.
+
+Scenario 18 (`test/levelup.lua`) has 13 controlled ROM cases: ordinary and
+late-level gains, sums below/at/above the cap, already-capped defense, no
+advancement at the current XP threshold, damage at the cap, and save/load in
+slots 0 and 7. Eight small hits and one equivalent large hit still apply the
+expected fractional damage and hurt reaction. Save tests check the complete
+payload, checksum, unused bytes and neighboring slots. The old ROM fails the
+20-to-21 transition with defense 7; the fixed ROM produces 255. All 124 existing
+screen/audio hashes and the earlier state checks are unchanged.
 
 **Severity:** bug. **Evidence:** CONFIRMED in a controlled FCEUX test.
 **Source:** [game/levelup.asm](game/levelup.asm), `CheckLevelAdvance`, line 169.

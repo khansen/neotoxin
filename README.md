@@ -43,7 +43,9 @@ reject, or accept, as the case says.
 The emulator also checks gameplay state for simultaneous jump inputs and health
 pickups. `test/objects.lua` then exercises the ROM's allocation and map loading
 routines with controlled full object tables and skipped records, including boss
-door allocation failures. These cases run after the screen/audio checkpoints.
+door allocation failures. `test/levelup.lua` checks defense boundaries, damage
+at the cap and save/load compatibility. These controlled cases execute ROM
+routines after the screen/audio checkpoints.
 
 | Variable | Effect |
 |---|---|
