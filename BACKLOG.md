@@ -2,8 +2,8 @@
 
 Consolidated gameplay and architecture review findings, 2026-11-26.
 Source locations refer to `961ad69`.
-All tasks below are open except NT-010, NT-001 and NT-002, which are done;
-creating this backlog did not implement them.
+All tasks below are open except NT-010, NT-001, NT-002 and NT-003, which are
+done; creating this backlog did not implement them.
 
 Priorities: **P1** affects ordinary play; **P2** covers rare failures, boundary
 conditions, and gameplay decisions; **P3** covers dormant features or optional
@@ -196,7 +196,20 @@ and attract-mode checkpoints after the chosen implementation.
 
 ### NT-003 — Remove an expired health pickup exactly once
 
-- [ ] Stop pickup processing after expiry removes the object.
+- [x] Stop pickup processing after expiry removes the object.
+
+**Resolution:** Done. `HealthItemMain` checks whether the lifetime check
+removed the slot before using the collision recorded earlier in the frame.
+Expiry wins: contact on that frame grants no health and removes the item only
+once. Live pickups still bounce and collect normally, including on the last
+blink frame.
+
+Scenario 16 has seven controlled pickup cases: normal and full-health pickup,
+collection on the last live frame, expiry with and without contact, a live
+timer, and the transition to blinking. It checks health, the count against
+active slots, and reuse of each freed slot through the real allocator. The old
+ROM fails the expiry-contact count check. All 124 existing screen/audio hashes
+are unchanged.
 
 **Severity:** bug. **Evidence:** CONFIRMED in controlled FCEUX tests.
 **Source:** [engine/gbAction.asm](engine/gbAction.asm), `HealthItemMain`, line 197;

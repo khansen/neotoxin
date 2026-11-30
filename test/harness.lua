@@ -7,7 +7,8 @@
 -- Terminal, the End Credits Scroller, the Building sections entered from City
 -- Ruins, and Boss 0's closed doors, verifying 256x240 screen hashes and the APU
 -- sound register writes at each checkpoint. Simultaneous jump inputs also have
--- state assertions under low and high ceilings and at a manual doorway.
+-- state assertions under low and high ceilings and at a manual doorway. Health
+-- pickups are checked for correct lifetime, removal, health and slot reuse.
 --
 -- Every scenario after the first starts with emu.poweron() rather than
 -- emu.softreset(): a soft reset keeps the CPU/PPU phase left behind by the
@@ -1120,6 +1121,125 @@ do
     check_state(memory.readbyte(main_routine_zp) == 4 and obj_y(0) ~= floor_y,
                 "Up alone did not load Building after the jump")
     log("OK   jump input: A+Up jumps; Up alone still enters the door")
+end
+
+-- ============================================================================
+-- Scenario 16: Health Pickup Lifetime and Removal
+-- ============================================================================
+-- Controlled RAM cases in the quiet Building section reached above. Allocate
+-- a real projectile slot, then give it health-pickup state. Its animation is
+-- initialized, and normal movement, collision and action dispatch process it.
+-- As in scenario 15, savestates are used only after the final hash checkpoint.
+do
+    local O_HEALTH, O_BLINK, O_XFRAC, O_YFRAC = 13, 14, 23, 24
+    local OT_PROJECTILE, OT_ITEM, OE_HEALTHITEMMAIN = 1, 4, 17
+    local rd = memory.readbyte
+    local function word(a) return rd(a) + rd(a + 1) * 256 end
+    local count_addr, health_addr, max_health_addr
+    -- RemoveObject: dec ObjCount; lda #$80; sta OBJ_Type,x; sta OBJ_State,x.
+    -- Pickup: lda Health; clc; adc #1; bcs ...; cmp MaxHealth; bcc ...;
+    --         lda MaxHealth; sta Health. Locate RAM symbols in the fixed bank.
+    for a = 0xC000, 0xFFEF do
+        if rd(a) == 0xC6 and rd(a + 2) == 0xA9 and rd(a + 3) == 0x80
+           and rd(a + 4) == 0x9D and word(a + 5) == boss.tables
+           and rd(a + 7) == 0x9D and word(a + 8) == boss.tables + 24 then
+            check_state(not count_addr, "ambiguous RemoveObject signature")
+            count_addr = rd(a + 1)
+        end
+        if rd(a) == 0xA5 and rd(a + 2) == 0x18 and rd(a + 3) == 0x69 and rd(a + 4) == 1
+           and rd(a + 5) == 0xB0 and rd(a + 7) == 0xC5 and rd(a + 9) == 0x90
+           and rd(a + 11) == 0xA5 and rd(a + 12) == rd(a + 8)
+           and rd(a + 13) == 0x85 and rd(a + 14) == rd(a + 1) then
+            check_state(not health_addr, "ambiguous health pickup signature")
+            health_addr, max_health_addr = rd(a + 1), rd(a + 8)
+        end
+    end
+    check_state(count_addr and health_addr, "health pickup RAM symbols not found")
+    local function check_count(expected, label)
+        local active = 0
+        for slot = 0, 23 do
+            if obj(O_TYPE, slot) < 0x80 then active = active + 1 end
+        end
+        check_state(rd(count_addr) == expected and active == expected,
+                    string.format("%s: ObjCount=%d, active slots=%d, expected %d",
+                                  label, rd(count_addr), active, expected))
+    end
+    local function fire(label, before)
+        step(1, {B = true})
+        local slot
+        for s = 1, 23 do
+            if obj(O_TYPE, s) == OT_PROJECTILE then
+                check_state(not slot, label .. ": more than one projectile")
+                slot = s
+            end
+        end
+        check_state(slot, label .. ": projectile was not allocated")
+        check_count(before + 1, label .. ": allocation")
+        return slot
+    end
+    local function place_pickup(slot, contact)
+        local x, y = obj_x(0) + (contact and 0 or 40), obj_y(0)
+        set_obj(O_XLO, slot, x % 256)
+        set_obj(O_XHI, slot, math.floor(x / 256))
+        set_obj(O_YLO, slot, y % 256)
+        set_obj(O_YHI, slot, math.floor(y / 256))
+        set_obj(O_MAPOFS, slot, obj(O_MAPOFS, 0) + math.floor(x / 256) - obj(O_XHI, 0))
+        set_obj(O_XFRAC, slot, 0)
+        set_obj(O_YFRAC, slot, 0)
+    end
+
+    step(2)
+    check_state(memory.readbyte(main_routine_zp) == 4 and obj(O_ACTION, 0) == OE_PLAYERSTAND,
+                "health pickup fixture is not standing in an area")
+    local fixture = savestate.create()
+    savestate.save(fixture)
+    local cases = {
+        {name = "normal pickup", life = 10, contact = true},
+        {name = "pickup at full health", life = 10, contact = true, full = true},
+        {name = "pickup on last live frame", life = 0, blink = 1, contact = true},
+        {name = "expiry without contact", life = 0, blink = 1, expires = true},
+        {name = "contact on expiry frame", life = 0, blink = 1, expires = true, contact_at_expiry = true},
+        {name = "live timer", life = 10, pending = true},
+        {name = "start blinking", life = 1, pending = true},
+    }
+    for _, case in ipairs(cases) do
+        savestate.load(fixture)
+        local before, maximum = rd(count_addr), rd(max_health_addr)
+        local health = case.full and maximum or maximum - 2
+        check_count(before, case.name .. ": fixture")
+        memory.writebyte(health_addr, health)
+        local slot = fire(case.name, before)
+        set_obj(O_TYPE, slot, OT_ITEM)
+        set_obj(O_ACTION, slot, OE_HEALTHITEMMAIN)
+        set_obj(O_STATE, slot, 0x40) -- hidden, but still moved and collision-tested
+        set_obj(O_RANGEX, slot, 7)
+        set_obj(O_RANGEY, slot, 7)
+        set_obj(O_VAR0, slot, 0)
+        set_obj(O_HEALTH, slot, case.life)
+        set_obj(O_BLINK, slot, case.blink or 0)
+        for _, t in ipairs(O_MOTION) do set_obj(t, slot, 0) end
+        place_pickup(slot, case.contact)
+        step(1)
+        if case.expires or case.pending then
+            check_count(before + 1, case.name .. ": still alive")
+            check_state(obj(O_TYPE, slot) == OT_ITEM and rd(health_addr) == health,
+                        case.name .. ": item vanished or healed without contact")
+            local blink = case.expires and 0 or (case.life == 1 and 0x4F or 0)
+            check_state(obj(O_HEALTH, slot) == math.max(0, case.life - 1)
+                        and obj(O_BLINK, slot) == blink, case.name .. ": lifetime changed incorrectly")
+            place_pickup(slot, case.pending or case.contact_at_expiry)
+            step(1)
+        end
+        check_count(before, case.name .. ": removal")
+        check_state(obj(O_TYPE, slot) >= 0x80, case.name .. ": slot was not freed")
+        local expected_health = case.expires and health or math.min(maximum, health + 1)
+        check_state(rd(health_addr) == expected_health,
+                    case.name .. ": wrong health after pickup or expiry")
+        -- The real allocator must be able to use the freed slot again.
+        local reused = fire(case.name .. ": reuse", before)
+        check_state(reused == slot, case.name .. ": freed slot was not reused")
+        log("OK   health pickup: " .. case.name)
+    end
 end
 
 -- ============================================================================

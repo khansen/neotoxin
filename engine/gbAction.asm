@@ -197,7 +197,10 @@ ItemPickupScriptPtrs:
 .proc HealthItemMain
     jsr     CheckHealthItemBounce
     jsr     CheckHealthItemAlive
-    jmp     CheckHealthItemPickup
+    ; Expiry removed the item: do not reuse this frame's earlier collision.
+    lda     OBJ_Type,x
+    bpl     CheckHealthItemPickup
+    rts
 .endp
     
 .proc CheckHealthItemBounce
