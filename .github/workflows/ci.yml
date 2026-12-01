@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-15]
+    defaults:
+      run:
+        shell: bash
+    env:
+      XORCYST_VERSION: '2.1.0'
+      XORCYST_SHA256: 5a5c4ab6f7a25e729c0c4c552899b3d46a3a779fe85f23f677fc269b03c5c2aa
+      # FCEUX v2.8.0: pin the emulator as well as the recorded hashes.
+      FCEUX_COMMIT: c40fcf6319cf5e03cf39e4295e553045e695c22c
+      FCEUX_SHA256: 58355e235c459054e001c5fef247eaa7882548e117907d580ebdcb4e7a855bcc
+      NEOTOXIN_TEST_MODE: verify
+      NEOTOXIN_TEST_TIMEOUT: '180'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Prepare diagnostics
+        run: |
+          mkdir -p "$RUNNER_TEMP/neotoxin-ci/tmp" "$RUNNER_TEMP/neotoxin-ci/screens"
+          echo "TMPDIR=$RUNNER_TEMP/neotoxin-ci/tmp" >> "$GITHUB_ENV"
+          echo "NEOTOXIN_SHOT_DIR=$RUNNER_TEMP/neotoxin-ci/screens" >> "$GITHUB_ENV"
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential git patch curl ca-certificates python3 cmake pkg-config \
+            libsdl2-dev libminizip-dev libarchive-dev qtbase5-dev \
+            libqt5opengl5-dev liblua5.1-0-dev zlib1g-dev
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install cmake pkgconf qtbase sdl2-compat minizip libarchive
+      - name: Build pinned XORcyst release
+        run: |
+          {
+            archive="$RUNNER_TEMP/xorcyst.tar.gz"
+            curl --fail --location --retry 3 --output "$archive" \
+              "https://github.com/khansen/xorcyst/releases/download/v$XORCYST_VERSION/xorcyst-$XORCYST_VERSION.tar.gz"
+            printf '%s  %s\n' "$XORCYST_SHA256" "$archive" | shasum -a 256 -c -
+            mkdir -p "$RUNNER_TEMP/xorcyst-src"
+            tar -xzf "$archive" -C "$RUNNER_TEMP/xorcyst-src" --strip-components=1
+            cd "$RUNNER_TEMP/xorcyst-src"
+            ./configure --disable-maintainer-mode \
+              --prefix="$RUNNER_TEMP/xorcyst-install" \
+              YACC=: LEX=: HELP2MAN=: CFLAGS='-g -O2 -Werror'
+            make -j2
+            make install
+            test "$("$RUNNER_TEMP/xorcyst-install/bin/xasm" --version)" = "xasm $XORCYST_VERSION"
+            test "$("$RUNNER_TEMP/xorcyst-install/bin/xlnk" --version)" = "xlnk $XORCYST_VERSION"
+          } 2>&1 | tee "$RUNNER_TEMP/neotoxin-ci/xorcyst-build.log"
+          echo "$RUNNER_TEMP/xorcyst-install/bin" >> "$GITHUB_PATH"
+      - name: Build pinned FCEUX
+        run: |
+          {
+            archive="$RUNNER_TEMP/fceux.tar.gz"
+            curl --fail --location --retry 3 --output "$archive" \
+              "https://github.com/TASEmulators/fceux/archive/$FCEUX_COMMIT.tar.gz"
+            printf '%s  %s\n' "$FCEUX_SHA256" "$archive" | shasum -a 256 -c -
+            mkdir -p "$RUNNER_TEMP/fceux-src"
+            tar -xzf "$archive" -C "$RUNNER_TEMP/fceux-src" --strip-components=1
+            qt6=OFF
+            if [ "$RUNNER_OS" = macOS ]; then
+              qt6=ON
+              export CMAKE_PREFIX_PATH="$(brew --prefix)"
+            fi
+            cmake -S "$RUNNER_TEMP/fceux-src" -B "$RUNNER_TEMP/fceux-build" \
+              -DCMAKE_BUILD_TYPE=Release -DPUBLIC_RELEASE=1 \
+              -DQT6="$qt6" -DRETRO_ACHIEVEMENTS=OFF
+            cmake --build "$RUNNER_TEMP/fceux-build" --parallel 2
+          } 2>&1 | tee "$RUNNER_TEMP/neotoxin-ci/fceux-build.log"
+          if [ "$RUNNER_OS" = macOS ]; then
+            # Use the standalone executable, like the Homebrew package.
+            mkdir -p "$RUNNER_TEMP/fceux-bin"
+            fceux="$RUNNER_TEMP/fceux-bin/fceux"
+            cp "$RUNNER_TEMP/fceux-build/src/fceux.app/Contents/MacOS/fceux" "$fceux"
+          else
+            fceux="$RUNNER_TEMP/fceux-build/src/fceux"
+          fi
+          test -x "$fceux"
+          echo "FCEUX_BIN=$fceux" >> "$GITHUB_ENV"
+      - name: Build normal ROM without warnings
+        run: |
+          make -j2 2>&1 | tee "$RUNNER_TEMP/neotoxin-ci/build-normal.log"
+          if grep -i 'warning' "$RUNNER_TEMP/neotoxin-ci/build-normal.log"; then exit 1; fi
+          cp neotoxin.nes "$RUNNER_TEMP/neotoxin-normal.nes"
+      - name: Run checker and emulator regression suites
+        # Explicit bash enables pipefail, so tee cannot hide a failed test.
+        run: make test 2>&1 | tee "$RUNNER_TEMP/neotoxin-ci/test.log"
+      - name: Build DEMOREC and verify switching back to normal
+        run: |
+          make -j2 DEFINES=-DDEMOREC 2>&1 | tee "$RUNNER_TEMP/neotoxin-ci/build-demorec.log"
+          if grep -i 'warning' "$RUNNER_TEMP/neotoxin-ci/build-demorec.log"; then exit 1; fi
+          if cmp -s neotoxin.nes "$RUNNER_TEMP/neotoxin-normal.nes"; then
+            echo 'DEMOREC unexpectedly produced the normal ROM'
+            exit 1
+          fi
+          make -j2 2>&1 | tee "$RUNNER_TEMP/neotoxin-ci/build-restored.log"
+          if grep -i 'warning' "$RUNNER_TEMP/neotoxin-ci/build-restored.log"; then exit 1; fi
+          cmp neotoxin.nes "$RUNNER_TEMP/neotoxin-normal.nes"
+      - name: Verify generated files and test expectations stay unchanged
+        run: git diff --exit-code
+      - name: Upload diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: ci-diagnostics-${{ matrix.os }}
+          path: ${{ runner.temp }}/neotoxin-ci
+          if-no-files-found: warn
+          retention-days: 14

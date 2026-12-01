@@ -67,6 +67,15 @@ older saves with excessive levels.
 Only record new hashes after checking that the changed screens are right, for
 example with `NEOTOXIN_SHOT_DIR`.
 
+[GitHub Actions](.github/workflows/ci.yml) runs on pushes to `main`, pull
+requests and manual dispatches, on native ARM Ubuntu 24.04 and macOS 15. It
+builds pinned, checksum-verified XORcyst and FCEUX sources, runs `make test`,
+builds DEMOREC, and verifies that switching back reproduces the normal ROM.
+NeoToxin build warnings and changes to tracked generated files or expected
+hashes fail CI.
+Build/test logs and checkpoint screens are kept as diagnostic artifacts for
+14 days, including FCEUX's own logs when a test run fails.
+
 ## Source layout
 
 | Directory | Contents |

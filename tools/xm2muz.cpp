@@ -353,7 +353,8 @@ int main(int argc, char *argv[])
                     }
                 }
             }
-            char name[256];
+            // Leave room for the channel/pattern suffix after a full song name.
+            char name[sizeof(songname) + 32];
             snprintf(name, sizeof(name), "%s_chn%d_pat%d", songname, j, patcounts[j]++);
             printchunk(name, muz_pat, pos, 16);
             if (pos >= 256) {
