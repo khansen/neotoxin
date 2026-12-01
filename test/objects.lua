@@ -1,4 +1,4 @@
--- Controlled NT-004 tests, run after the screen/audio scenarios. Each call
+-- Controlled NT-004/NT-012 tests, run after the screen/audio scenarios. Each call
 -- executes the ROM routine on the emulated 6502, with NMI/IRQ disabled and a
 -- private WRAM trampoline. Savestates isolate the fixtures from one another.
 -- Routine signatures are checked for uniqueness; a code-layout change must
@@ -206,5 +206,101 @@ return function(api)
     count_is(24); check(obj(TYPE, 23) == OT_DOOR and obj(ACTION, 9) == OE_BOSS1MAIN
                        and obj(ACTION, 0) == OE_PLAYERJUMP, 'Boss 1 did not retry')
     pass('Boss 1 retries after space is freed')
+    -- NT-012: start with the real Boss 0 fight captured in Scenario 14.
+    -- Fill its spare slots, keeping the real boss and doors. The highest
+    -- ordinary candidate is below the boss, so an unsafe eviction picks him.
+    local load_header = find('Load2DAreaHdr',
+        '0A AA BD ? ? 85 ? BD ? ? 85 ? A0 ? B1 ? 99 ? ? 88 10 ? 60')
+    local header = word(load_header + 17)
+    local set_bank = find('SetBank', '85 ? 0A A8 A2 06 86 ? 8E 00 80 8C 01 80 E8 C8')
+    local BOSS_TYPE, DOOR_ACTION = 8, 14
+    local door_main, room_flags, boss_slot
+    local function crowded_boss(candidate)
+        savestate.load(api.boss_fixture)
+        boss_slot = nil
+        local action_table = word(header + 15)
+        door_main = word(action_table + 2 * DOOR_ACTION)
+        -- BlockingDoorMain reads RoomFlags after the projectile collision calls.
+        check(rd(door_main + 14) == 0xA5 and rd(door_main + 16) == 0xF0,
+              'BlockingDoorMain room flag not found')
+        room_flags = rd(door_main + 15)
+        local door_count = 0
+        for slot = 1, N - 1 do
+            if obj(TYPE, slot) == BOSS_TYPE then
+                boss_slot = slot
+            elseif obj(TYPE, slot) == OT_DOOR then
+                door_count = door_count + 1
+                check(obj(ACTION, slot) == DOOR_ACTION, 'fight fixture door is not closed')
+            else
+                for field = 0, 30 do set(field, slot, 0) end
+                set(TYPE, slot, 3); set(STATE, slot, 0x40)
+            end
+        end
+        check(boss_slot and boss_slot > 1 and door_count == 2 and rd(room_flags) == 1,
+              'crowded fight fixture lacks its boss or closed doors')
+        if candidate then set(TYPE, 1, OT_ITEM) end
+        wr(count, 24); wr(projectiles, 0); wr(flags + 10, 0)
+    end
+    for _, candidate in ipairs({true, false}) do
+        for _, flagged in ipairs({false, true}) do
+            crowded_boss(candidate); before = snapshot()
+            records(flagged and {0x82, 80, 0x45, 0, 0} or {2, 0x45, 0, 0})
+            local closed_doors = 0
+            for slot = 1, N - 1 do
+                if obj(TYPE, slot) == OT_DOOR then
+                    call(door_main, 0, slot)
+                    check(obj(ACTION, slot) == DOOR_ACTION and rd(room_flags) == 1,
+                          'priority loading changed a closed boss door')
+                    closed_doors = closed_doors + 1
+                end
+            end
+            check(obj(TYPE, boss_slot) == BOSS_TYPE and obj(ACTION, boss_slot) == OE_BOSS0MAIN,
+                  'priority load evicted the fighting boss; RoomFlags=' .. rd(room_flags) ..
+                  ', closed doors=' .. closed_doors)
+            check(closed_doors == 2, 'priority load lost a boss door')
+            unchanged(before, candidate and 1 or nil); count_is(24)
+            if candidate then
+                check(obj(TYPE, 1) == OT_MANUALWARP and obj(FLAG, 1) == (flagged and 80 or 0),
+                      'priority load did not replace the ordinary candidate correctly')
+            end
+            pass('crowded Boss 0 ' .. (flagged and 'flagged ' or '') ..
+                 (candidate and 'replacement' or 'safe skip'))
+        end
+    end
+
+    -- Use every area's real header, bank and constructor tables. Type 8 is
+    -- an ordinary object in Ruins/Plant/Base but a boss in the three boss areas.
+    -- The latter two are controlled fixtures, not currently playable fights.
+    for area = 0, 6 do
+        for _, candidate in ipairs({true, false}) do
+            reset(24)
+            call(load_header, area); call(set_bank, rd(header))
+            local protected = area >= 4
+            set(TYPE, 23, area == 3 and OT_NPC or BOSS_TYPE)
+            if candidate then set(TYPE, 1, OT_ITEM) end
+            if area ~= 3 then
+                call(word(word(header + 13) + BOSS_TYPE * 2), 0, 23)
+            end
+            before = snapshot()
+            records({OT_MANUALWARP, 0x45, 0, 0})
+            local victim = 23
+            if protected then victim = candidate and 1 or nil end
+            unchanged(before, victim); count_is(24)
+            if victim then check(obj(TYPE, victim) == OT_MANUALWARP, 'wrong eviction victim') end
+            pass('area ' .. area .. (candidate and ' ordinary replacement' or ' last candidate'))
+        end
+    end
+    -- Boss 1's repeated energy waves can fill the table. They must remain
+    -- disposable even though their owner is protected in the same area.
+    reset(24); call(load_header, 5); call(set_bank, rd(header))
+    local constructors = word(header + 13)
+    local OT_ENERGYWAVE = 11
+    set(TYPE, 23, BOSS_TYPE); call(word(constructors + BOSS_TYPE * 2), 0, 23)
+    set(TYPE, 22, OT_ENERGYWAVE); call(word(constructors + OT_ENERGYWAVE * 2), 0, 22)
+    before = snapshot()
+    records({OT_MANUALWARP, 0x45, 0, 0})
+    unchanged(before, 22); count_is(24)
+    check(obj(TYPE, 22) == OT_MANUALWARP, 'priority load did not replace the energy wave')
+    pass('Boss 1 energy wave remains evictable')
     log(string.format('OK   %d object allocation cases (%d ROM calls)', cases, cpu.calls()))
 end

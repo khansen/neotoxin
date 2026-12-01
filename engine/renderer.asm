@@ -358,11 +358,14 @@ HSGE            .hsge_state
     lda     Temp2
     cmp     #4
     bcs     @@HSGE_SkipObject
-    ; Priority objects can replace an item/NPC/enemy, but never a boss door.
+    ; Priority objects can replace ordinary objects, never a door or the
+    ; area's protected type. Type 8 is a boss only in the boss areas.
     ldx     #MAX_OBJECTS-1
   - lda     OBJ_Type,x
     bmi     +
     cmp     #OT_BLOCKINGDOOR
+    beq     +
+    cmp     ah_ProtectedObjType
     beq     +
     cmp     #4
     bcc     +

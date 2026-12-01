@@ -894,6 +894,9 @@ for slot = 1, 23 do
     end
 end
 check_state(doors.left and doors.right, "Boss 0's doors not found")
+-- Reuse this real fight in the later controlled map-loader eviction tests.
+local boss_fight_fixture = savestate.create()
+savestate.save(boss_fight_fixture)
 
 -- Whether the player is clear of every closed door at his height, on the
 -- side its OBJ_Var0 keeps him: 0 for the right, 1 for the left
@@ -1249,7 +1252,8 @@ end
 -- normal gameplay and use private WRAM scratch. Each suite gets its own helper.
 local function run_routine_tests(file)
     local api = {check = check_state, log = log, step = step,
-                 tables = boss.tables, main = main_routine_zp}
+                 tables = boss.tables, main = main_routine_zp,
+                 boss_fixture = boss_fight_fixture}
     api.cpu = dofile(test_dir .. "/routines.lua")(api)
     return dofile(test_dir .. "/" .. file)(api)
 end

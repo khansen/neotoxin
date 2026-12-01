@@ -14,6 +14,7 @@ AreaCHR             .word
 pObjConstructors    .word
 pActionPtrTable     .word
 pLoopPtrTable       .word
+ProtectedObjType    .byte   ; cannot be evicted for a priority map object; $FF = none
 .ends
 
 .extrn AreaHdr:area_header      ; area/areahdrs.asm
@@ -28,6 +29,7 @@ ah_AreaCHR              EQU     AreaHdr.AreaCHR
 ah_pObjConstructors     EQU     AreaHdr.pObjConstructors
 ah_pActionPtrTable      EQU     AreaHdr.pActionPtrTable
 ah_pLoopPtrTable        EQU     AreaHdr.pLoopPtrTable
+ah_ProtectedObjType     EQU     AreaHdr.ProtectedObjType
 
 ; Exported symbols.
 .extrn AreaHdrTable:label

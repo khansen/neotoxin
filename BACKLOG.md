@@ -3,7 +3,8 @@
 Consolidated gameplay and architecture review findings, 2026-11-26.
 Source locations refer to `961ad69`.
 All tasks below are open except NT-010, NT-001, NT-002, NT-003, NT-004,
-NT-005 and NT-006, which are done; creating this backlog did not implement them.
+NT-005, NT-006 and NT-012, which are done; creating this backlog did not
+implement them.
 
 Priorities: **P1** affects ordinary play; **P2** covers rare failures, boundary
 conditions, and gameplay decisions; **P3** covers dormant features or optional
@@ -252,12 +253,12 @@ so retries cannot accumulate partial pairs. Restoring control happens only
 while the player is idle from the intro; a later retry must preserve any jump
 or other action the player has started.
 
-Before enabling Boss 1, also complete NT-012 below: bosses remain eligible
-for the loader's existing priority-replacement policy.
+NT-012 below completes the priority-replacement policy by protecting bosses
+as well as their doors.
 
 Scenario 17 (`test/objects.lua`) executes the actual ROM routines with controlled
-full tables and map records. Its 29 cases cover allocation failure, slot reuse,
-projectile counts, both skip paths, subsequent records and `$FF`, flagged loading,
+full tables and map records. Its initial 29 cases cover allocation failure, slot
+reuse, projectile counts, both skip paths, subsequent records and `$FF`, flagged loading,
 priority replacement, and both bosses' door retries. Four added checker mutations
 protect the runtime payload lengths. All 124 existing screen/audio hashes and
 the jump and pickup cases are unchanged.
@@ -307,23 +308,47 @@ adding denser encounters.
 
 ### NT-012 — Protect bosses from map-loader eviction
 
-- [ ] Exclude bosses from priority replacement before enabling Boss 1.
+- [x] Exclude bosses from priority replacement before enabling Boss 1.
 
-**Severity:** risk; potentially trapped in a boss room. **Evidence:** SUSPECTED;
-the eviction path is established by source inspection, but the resulting
-closed-door trap has not been reproduced in FCEUX.
+**Resolution:** Done. Each area header declares a `ProtectedObjType`: 8 for
+Boss 0/1/2, `$FF` (none) for the other areas. The map loader skips that type
+when choosing a replacement, in addition to its existing protection for
+blocking doors. Type 8 remains replaceable in ordinary areas, and Boss 1's
+energy waves remain replaceable. The no-candidate path still skips the whole
+incoming record, including its payload and any persistent flag.
+
+`ProtectedObjType` protects one type per area; if Boss 1's currently stubbed
+power core (type 9) becomes essential to the fight, extend the policy and
+tests to protect both boss and core before enabling that encounter.
+
+Scenario 17 adds 19 controlled cases, including a saved state from Scenario
+14's real Boss 0 fight, made crowded for this test. They cover ordinary and
+flagged incoming warps, replacement and safe skipping, every area's actual
+header and constructors, and replacement of a Boss 1 energy wave. The old
+ROM fails 11 of these cases; the eight ordinary-area cases pass on both.
+All 124 existing screen/audio checkpoints are unchanged, including Boss 0's
+normal defeat and exit through its opened door. Builds remain warning-free.
+
+**Severity:** risk; potentially trapped in a boss room. **Evidence:** CONFIRMED
+in controlled FCEUX tests. On the old ROM, loading a priority warp replaces
+the fighting Boss 0 while `RoomFlags` stays 1; calling both surviving doors'
+update routines leaves them closed. These tests artificially fill the table;
+they do not establish a normal-play occurrence. Boss 1 is still unused.
 **Sources:** [engine/renderer.asm](engine/renderer.asm),
 `HSGE_LoadObjects` / `@@HSGE_ObjectOverflow`;
+[area/areahdrs.h](area/areahdrs.h), `ProtectedObjType`;
+[area/areahdrs.asm](area/areahdrs.asm), area headers;
 [engine/obj.asm](engine/obj.asm), `RemoveObject`;
 [engine/gbAction.asm](engine/gbAction.asm), `BlockingDoorMain`;
 [area/boss1/b1Action.inc](area/boss1/b1Action.inc), `Boss1Main`.
 
-At the map-loader's reserve threshold, a priority object can replace the
-highest-numbered active object of type 4 or above, except a blocking door.
-Bosses use area-specific type 8 and remain eligible. `RemoveObject` does not
-clear `RoomFlags`, which keeps the doors closed. Boss 1's repeated wave
-spawning could create the capacity pressure for a later warp load to evict
-the boss. This policy predates NT-004; Boss 1 is not placed in the maps yet.
+Before this fix, at the map-loader's reserve threshold a priority object
+could replace the highest-numbered active object of type 4 or above, except
+a blocking door. Bosses use area-specific type 8 and were eligible.
+`RemoveObject` does not clear `RoomFlags`, which keeps the doors closed.
+Boss 1's repeated wave spawning could create the capacity pressure for a
+later warp load to evict the boss. This policy predates NT-004; Boss 1 is not
+placed in the maps yet.
 
 Define eviction eligibility without assuming that type 8 means a boss in
 every area. Preserve replacement of ordinary objects and the safe skip path

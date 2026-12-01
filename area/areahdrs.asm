@@ -42,6 +42,7 @@ ruins_header:
 .dw ruins_objconstructors
 .dw ruins_actionptrtable
 .dw ruins_loopptrtable
+.db $FF                 ; ordinary enemies remain eligible for eviction
 
 plant_header:
 .db 2
@@ -54,6 +55,7 @@ plant_header:
 .dw plant_objconstructors
 .dw plant_actionptrtable
 .dw plant_loopptrtable
+.db $FF
 
 base_header:
 .db 3
@@ -66,6 +68,7 @@ base_header:
 .dw base_objconstructors
 .dw base_actionptrtable
 .dw base_loopptrtable
+.db $FF
 
 building_header:
 .db 4
@@ -78,6 +81,7 @@ building_header:
 .dw building_objconstructors
 .dw building_actionptrtable
 .dw building_loopptrtable
+.db $FF
 
 boss0_header:
 .db 4
@@ -90,6 +94,7 @@ boss0_header:
 .dw boss0_objconstructors
 .dw boss0_actionptrtable
 .dw boss0_loopptrtable
+.db 8                   ; Boss0Init
 
 boss1_header:
 .db 4
@@ -102,6 +107,7 @@ boss1_header:
 .dw boss1_objconstructors
 .dw boss1_actionptrtable
 .dw boss1_loopptrtable
+.db 8                   ; Boss1Init (energy waves remain evictable)
 
 boss2_header:
 .db 4
@@ -114,6 +120,7 @@ boss2_header:
 .dw boss2_objconstructors
 .dw boss2_actionptrtable
 .dw boss2_loopptrtable
+.db 8                   ; Boss2Init
 
 ; Load2DAreaHdr
 ; =============
