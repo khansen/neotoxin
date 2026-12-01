@@ -51,10 +51,10 @@ OE_BIGBIRDMAIN      EQU 21
     ; if player is attacking, start walking anyways!
  ++ jsr     TestProjectileCollide
     bne     ++
-    lda     #1
+    lda     #SF_ZOMBIEINTROSEEN
     jsr     GetStatusFlag
     bne     +++
-    lda     #1
+    lda     #SF_ZOMBIEINTROSEEN
     jsr     SetStatusFlag
     lda     #<ZombieScript
     ldy     #>ZombieScript

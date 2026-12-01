@@ -546,8 +546,8 @@ ProjectileCount     .byte
     jsr     CheckFallSpeed
     jsr     CheckFire
 ; check for double jump
-    lda     #2
-    jsr     GetStatusFlag   ; double jump aquired?
+    lda     #SF_DOUBLEJUMP
+    jsr     GetStatusFlag   ; Area2DInit enables this for alpha testing
     beq     +
     lda     AllowDblJmp     ; double jump allowed?
     beq     +

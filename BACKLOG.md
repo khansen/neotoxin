@@ -3,8 +3,8 @@
 Consolidated gameplay and architecture review findings, 2026-11-26.
 Source locations refer to `961ad69`.
 All tasks below are open except NT-010, NT-001, NT-002, NT-003, NT-004,
-NT-005, NT-006 and NT-012, which are done; creating this backlog did not
-implement them.
+NT-005, NT-006, NT-007 and NT-012, which are done; creating this backlog did
+not implement them.
 
 Priorities: **P1** affects ordinary play; **P2** covers rare failures, boundary
 conditions, and gameplay decisions; **P3** covers dormant features or optional
@@ -458,45 +458,67 @@ differences exceeding 32,767. No out-of-range reads, spurious level-ups, or XP
 rollover. Explicitly decide whether reaching a threshold exactly should advance;
 the current intended strict comparison requires exceeding it.
 
-### NT-007 — Decide whether double jump is an initial ability
+### NT-007 — Document alpha double jump and reconcile flag definitions
 
-- [ ] Make the intended unlock policy explicit and reconcile flag definitions.
+- [x] Document the alpha testing policy and reconcile flag definitions.
+
+**Resolution:** Done for the alpha. Double jump is enabled from the start
+for ease of testing. This does not settle the finished game's unlock
+progression, which remains a separate design decision. Every area entry
+continues to set flag 2, including when loading an older save with that bit
+clear; the stored save changes only when the player saves again. Landing
+restores one extra jump, usable while falling. This preserves the current
+alpha gameplay, save layout and all saved flag numbers.
+
+`game/flagdef.h` now describes the flags actually used and is shared by the
+engine, scripts and Boss 0's map record. The speculative unused boss/item
+assignments are removed. The librarian's possession test keeps legacy flag
+15 under an explicit legacy name; its mismatch with item flags remains
+NT-011. The standalone librarian script depends on the shared header, and
+the generated Boss 0 map reproduces its named flag from the patch.
+
+The normal and DEMOREC ROMs are byte-identical to before this change. All
+124 screen/audio checkpoints, including demo playback and attract mode,
+are unchanged. Added state assertions cover new games, loading saves with
+the bit clear/set, area-section changes and saving/reloading through the
+terminal. Three real-input checks exercise the extra jump, rejection of a
+third jump and rearming on landing. Wrong-bit mutations in area entry and
+the player's ability check fail these assertions.
 
 **Severity:** risk / gameplay decision, not an established design bug.
-**Evidence:** CONFIRMED in FCEUX: loading a valid save with flag 2
-clear produced status byte `$04` after area entry. Whether this is intended
-is unknown.
+**Evidence:** CONFIRMED in FCEUX: loading a valid save with flag 2 clear
+produced status byte `$04` after area entry. This is deliberate alpha testing
+behavior.
 **Sources:** [engine/area2d.asm](engine/area2d.asm), `Area2DInit`, line 69;
 [engine/player.asm](engine/player.asm), `PlayerFall`, line 543;
 [game/flagdef.h](game/flagdef.h), line 7.
 
 Every area initialization sets status flag 2, and falling checks flag 2 to allow
-double jump. Meanwhile, the unused flag-definition header calls bit 2
-`SF_BOSS1DEFEATED`. The implementation and the documented meaning disagree.
+double jump. Before this fix, the unused flag-definition header called bit 2
+`SF_BOSS1DEFEATED`, contradicting the implementation.
 The item pickup scripts are placeholders, so simply removing the assignment
 does not establish a working acquisition path.
 
-The header is not included anywhere, and the mismatch extends beyond bit 2.
-Use the current consumers/producers as the starting point for a shared schema:
+The old header was not included anywhere, and its mismatch extended beyond
+bit 2. The shared definitions now preserve the actual consumers/producers:
 
-| Flag | Current use |
-|---|---|
-| 1 | First zombie cutscene, `area/ruins/rnAction.inc` |
-| 2 | Double-jump permission |
-| 7 | First save-point transmission, `SaveScript` |
-| 8 | Boss 0 defeated / suppress its map object |
-| 15 | Librarian script's CD possession test; no normal gameplay producer |
-| 16–23 | Item types 0–7 collected, via `ItemInit` and `ItemMain` |
-| 25 | CD delivered to librarian |
+| Flag | Shared name | Current use |
+|---|---|---|
+| 1 | `SF_ZOMBIEINTROSEEN` | First zombie cutscene |
+| 2 | `SF_DOUBLEJUMP` | Double-jump permission; enabled for alpha testing |
+| 7 | `SF_GOT1STMESSAGE` | First save-point transmission |
+| 8 | `SF_BOSS0DEFEATED` | Boss 0 defeated / suppress its map object |
+| 15 | `SF_CDROM_LEGACY` | Librarian possession test; no gameplay setter |
+| 16–23 | `SF_ITEMCOLLECTED_BASE` OR variant | Item types 0–7 collected |
+| 25 | `SF_CDROMDELIVERED` | CD delivered to librarian |
 
-If double jump is intentionally available from the start, document that and
-use an accurate shared flag name. If it should be acquired, define and test the
-acquisition path before removing the shortcut. Audit numeric flag uses and
-saved flags before renumbering anything.
+Future boss completion flags must use unassigned bits, rather than sharing
+an ability or story flag. Changing double jump into an acquired ability
+would need a separate acquisition path and compatibility decision.
 
 **Acceptance:** New game, loading a save with the flag clear/set, area changes,
-and save/reload follow the chosen policy. Future boss completion flags do not
-share an unrelated ability bit accidentally. Check attract-mode and recorded
+and save/reload preserve the alpha testing policy. Future boss completion
+flags do not share unrelated ability bits. Check attract-mode and recorded
 demo behavior if availability changes.
 
 ### NT-011 — Reconcile the librarian's possession flag with the CD-ROM item

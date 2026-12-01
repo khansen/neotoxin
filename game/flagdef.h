@@ -1,29 +1,21 @@
 .ifndef FLAGDEF_H
 .define FLAGDEF_H
 
-; status flag defines
+; Bit numbers in the saved StatusFlags array, not bit masks. Keep these
+; numbers stable: existing saves and flagged map objects use them directly.
+; Flag 0 means "no persistent flag" in OBJ_Flag; do not assign it an object.
+; Unlisted bits have no current meaning. Assign new features unused bits,
+; rather than reusing an ability or story flag for an unfinished boss.
 
-SF_BOSS0DEFEATED    EQU 1   ; set when 1st boss is defeated
-SF_BOSS1DEFEATED    EQU 2   ; set when 2nd boss is defeated
-SF_BOSS2DEFEATED    EQU 3   ; set when 3rd boss is defeated
-SF_GOTHEALTH0       EQU 4   ; set when 1st health upgrade aquired
-SF_GOTHEALTH1       EQU 5   ; set when 2nd health upgrade aquired
-SF_GOTITEM0         EQU 6   ; set when X aquired
-SF_GOTITEM1         EQU 7   ; set when Y aquired
-SF_GOTITEM2         EQU 8   ; ...
-SF_GOTITEM3         EQU 9
-SF_GOTITEM4         EQU 10
-SF_GOTITEM5         EQU 11
-SF_GOTITEM6         EQU 12
-SF_GOTITEM7         EQU 13
-SF_GOTITEM8         EQU 14
-SF_GOTITEM9         EQU 15
-SF_GOTITEM10        EQU 16
-SF_GOTITEM11        EQU 17
-SF_GOTITEM12        EQU 18
-SF_GOTITEM13        EQU 19
-SF_GOTITEM14        EQU 20
-SF_GOTITEM15        EQU 21
-SF_GOT1STMESSAGE    EQU 22
+SF_ZOMBIEINTROSEEN       EQU 1   ; first AcidZombie encounter's cutscene
+SF_DOUBLEJUMP            EQU 2   ; enabled on area entry for alpha testing
+SF_GOT1STMESSAGE         EQU 7   ; first save-point transmission
+SF_BOSS0DEFEATED         EQU 8   ; suppress Boss 0's flagged map object
 
-.endif
+; The librarian currently checks 15, but items only set 16..23. Preserve
+; this mismatch until the CD-ROM quest's intended item is decided (NT-011).
+SF_CDROM_LEGACY          EQU 15  ; possession test only; no gameplay setter
+SF_ITEMCOLLECTED_BASE    EQU 16  ; OR with item variant 0..7 to get flags 16..23
+SF_CDROMDELIVERED        EQU 25  ; librarian's completed-delivery dialogue
+
+.endif  ; !FLAGDEF_H

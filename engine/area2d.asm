@@ -65,10 +65,9 @@ RoomFlags           .byte
 ; Initialize the 2D Area.
 
 .proc Area2DInit
-;;;;
-    lda     #2
+; Enable double jump for easier alpha testing, including older saves without it.
+    lda     #SF_DOUBLEJUMP
     jsr     SetStatusFlag
-;;;;
     jsr     SharedAreaInit
     jsr     Load2DArea
 ; initialize various variables

@@ -210,6 +210,8 @@ $(BUILD_DIR)/boss1.o: area/boss1/b1Main.asm $(wildcard area/boss1/*.inc) | $(BUI
 $(BUILD_DIR)/boss2.o: area/boss2/b2Main.asm $(wildcard area/boss2/*.inc) | $(BUILD_DIR)
 	$(XASM) $< -o $@
 
+script/npc6script.bin: game/flagdef.h
+
 script/%.bin: script/%.asm script/script.h
 	$(XASM) --pure-binary -Iscript $< -o $@
 

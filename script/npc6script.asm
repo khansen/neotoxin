@@ -1,19 +1,18 @@
 .incsrc "script.h"
 
-CDDeliveredFlag = 25
-HasCDRomFlag = 15
+.include "game/flagdef.h"
 
 LoadPic 11
 ScreenOn
 FadeIn
-GoTrue CDDeliveredFlag, @@AlreadyDelivered
-GoTrue HasCDRomFlag, @@HasCDRom
+GoTrue SF_CDROMDELIVERED, @@AlreadyDelivered
+GoTrue SF_CDROM_LEGACY, @@HasCDRom
 PrintX 6 ; "Help me"
 Jump @@Leave
 
 @@HasCDRom:
 PlaySFX 2
-SetTrue CDDeliveredFlag
+SetTrue SF_CDROMDELIVERED
 PrintX 7 ; "Thank you"
 Jump @@Leave
 

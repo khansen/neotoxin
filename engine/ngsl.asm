@@ -654,8 +654,8 @@ SaveScript:
 ; save
 .db SO_SAVE
 ; don't save
-.db SO_JMPIFSET,7,8
-.db SO_SET,7
+.db SO_JMPIFSET,SF_GOT1STMESSAGE,8
+.db SO_SET,SF_GOT1STMESSAGE
 .db SO_SAVE
 .db SO_PLAYSONG,6
 .db SO_PRINTX : .db 10

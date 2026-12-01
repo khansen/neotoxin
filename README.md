@@ -7,6 +7,12 @@ and nothing in the game leads to the end credits.
 The cartridge is MMC3 (iNES mapper 4) with 128 KB of PRG ROM, 128 KB of CHR
 ROM and battery-backed RAM for eight save slots.
 
+To make this alpha easier to test, double jump is enabled from the start:
+release and press A again while falling to jump once more. Landing restores
+the extra jump. Older saves without the ability also gain it when entering
+an area. The finished game's unlock progression remains a separate design
+decision.
+
 ## Building
 
 Requirements:
@@ -40,15 +46,16 @@ and the sound at each checkpoint with `test/expected_hashes.txt`. Before that,
 (`tools/checkobjs.py`) on edited copies of the sources, each of which it must
 reject, or accept, as the case says.
 
-The emulator also checks gameplay state for simultaneous jump inputs and health
-pickups. `test/objects.lua` then exercises the ROM's allocation and map loading
-routines with controlled full object tables and skipped records, including boss
-door allocation failures and boss eviction protection. `test/levelup.lua` checks
-defense and XP boundaries, level limits, damage at the defense cap and save/load
-compatibility. These controlled cases execute ROM routines after the screen/audio
-checkpoints.
-`test/progression.lua` then checks real kills and the status screen at the
-progression limits, including loading older saves with excessive levels.
+The emulator also checks the alpha's double-jump availability across new games,
+area changes and save/reload, its one-extra-jump limit, simultaneous jump inputs
+and health pickups. `test/objects.lua` then exercises the ROM's allocation and
+map loading routines with controlled full object tables and skipped records,
+including boss door allocation failures and boss eviction protection.
+`test/levelup.lua` checks defense and XP boundaries, level limits, damage at the
+defense cap and save/load compatibility. These controlled cases execute ROM
+routines after the screen/audio checkpoints. `test/progression.lua` then checks
+real kills and the status screen at the progression limits, including loading
+older saves with excessive levels.
 
 | Variable | Effect |
 |---|---|
@@ -77,6 +84,10 @@ example with `NEOTOXIN_SHOT_DIR`.
 
 `main.asm` holds the reset code and main loop, and `link.s` places the code
 in the ROM banks.
+
+`game/flagdef.h` names the saved status bits used by code, scripts and map
+records. Keep their numbers stable when adding features so existing saves
+retain their meaning.
 
 ## Changing the game's data
 

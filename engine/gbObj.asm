@@ -292,7 +292,7 @@
     iny
     sty     Index
     ; check that the item isn't already taken
-    ora     #16
+    ora     #SF_ITEMCOLLECTED_BASE
     sta     OBJ_Flag,x
     jsr     GetStatusFlag
     beq     +

@@ -412,6 +412,24 @@ local function find_main_routine_zp()
 end
 local main_routine_zp = find_main_routine_zp()
 
+-- NT-007: the alpha enables double jump (saved flag 2) for ease of testing.
+-- These checks preserve that shortcut, without deciding the final unlock
+-- progression. Discover the flag array through GetStatusFlag instead of
+-- relying on the current RAM placement.
+local SF_DOUBLEJUMP = 2
+local status_flags
+do
+    local cpu = dofile(test_dir .. "/routines.lua")({check = check_state, step = step})
+    status_flags = cpu.word(cpu.find("GetStatusFlag",
+        "48 4A 4A 4A A8 B9 ? ? 85 ? 68 29 07 A8 A5") + 6)
+end
+local function check_initial_double_jump(label)
+    local flags = memory.readbyte(status_flags)
+    check_state(math.floor(flags / 2 ^ SF_DOUBLEJUMP) % 2 == 1,
+                label .. ": initial double jump is not enabled")
+    log("OK   initial ability: " .. label)
+end
+
 -- ============================================================================
 -- Scenario 1: Boot, Title Screen & Music Player
 -- ============================================================================
@@ -446,6 +464,7 @@ for i = 1, 90 do
 end
 step(80)
 checkpoint("building_spawn")
+check_initial_double_jump("new game")
 
 -- Pause to Status Screen and return
 tap("start", 2, 80)
@@ -474,15 +493,19 @@ write_wram_slot(2, 4, 0, 0, 0)
 
 tap("start", 2, 120)
 checkpoint("select_game_slot0")
+check_state(not wram_slot_flag(0, SF_DOUBLEJUMP), "clear-ability save fixture is already set")
 tap("start", 2, 30)
 checkpoint("game_menu_slot0")
 tap("start", 2, 120)
 checkpoint("base_sect0_spawn")
+check_initial_double_jump("load save with ability clear")
+check_state(not wram_slot_flag(0, SF_DOUBLEJUMP), "area entry rewrote the old save's ability bit")
 
 -- Walk left into InstantWarp -> Base sect 1
 step(20, {left = true})
 step(100)
 checkpoint("base_sect1_warp")
+check_initial_double_jump("area-section transition")
 
 -- Fight enemies going left in Base sect 1
 step(40, {left = true})
@@ -753,6 +776,7 @@ tap("start", 2, 120)
 tap("start", 2, 30)
 tap("start", 2, 120)
 checkpoint("save_point_spawn")
+check_initial_double_jump("load older save at save point")
 
 -- Switch weapon to ProjectileType 1, then walk right into save terminal ($AA)
 tap("select", 2, 10)
@@ -771,6 +795,8 @@ checkpoint("save_point_prompt")
 tap("A", 2, 8)
 check_state(wram_slot_valid(0), "Slot 0 checksum invalid after SaveScript")
 check_state(wram_slot_flag(0, 7), "SaveScript did not save StatusFlags flag 7 to slot 0")
+check_state(wram_slot_flag(0, SF_DOUBLEJUMP), "SaveScript did not persist the double-jump ability")
+log("OK   initial ability: saved at terminal")
 tap("A", 2, 8)
 checkpoint("save_point_transmission")
 
@@ -789,6 +815,7 @@ tap("start", 2, 120)
 tap("start", 2, 30)
 tap("start", 2, 120)
 checkpoint("save_point_reload")
+check_initial_double_jump("reload save with ability set")
 tap("start", 2, 80)
 checkpoint("save_point_reload_status")
 tap("start", 2, 80)
@@ -1029,6 +1056,41 @@ do
                 and obj(O_ACTION, 0) == OE_PLAYERSTAND, "high-ceiling fixture is not standing")
     local high = savestate.create()
     savestate.save(high)
+
+    -- Exercise the ability with real input: exactly one extra jump before landing,
+    -- rearmed by landing. Short jumps leave room below the ceiling to retry.
+    do
+        local floor_y = obj_y(0)
+        local function wait_for_fall(label)
+            for frame = 1, 90 do
+                step(1)
+                if obj(O_ACTION, 0) == OE_PLAYERFALL and obj_y(0) < floor_y then return end
+            end
+            check_state(false, label .. ": did not enter an airborne fall")
+        end
+        local function jump(label)
+            step(1, {A = true})
+            check_state(obj(O_ACTION, 0) == OE_PLAYERJUMP and obj(O_SPEEDY, 0) == 0xFC,
+                        label .. ": jump was not started")
+        end
+        check_initial_double_jump("jump fixture")
+        jump("first jump"); wait_for_fall("first jump")
+        local y = obj_y(0)
+        jump("double jump"); step(1)
+        check_state(obj_y(0) < y, "double jump did not move upward")
+        log("OK   double jump: airborne jump works")
+        wait_for_fall("double jump")
+        step(1, {A = true})
+        check_state(obj(O_ACTION, 0) == OE_PLAYERFALL and obj(O_SPEEDY, 0) < 0x80,
+                    "third jump was allowed before landing")
+        log("OK   double jump: third jump blocked")
+        step(100)
+        check_state(obj(O_ACTION, 0) == OE_PLAYERSTAND and obj_y(0) == floor_y,
+                    "double-jump fixture did not land")
+        jump("jump after landing"); wait_for_fall("jump after landing")
+        jump("double jump after landing")
+        log("OK   double jump: landing rearms ability")
+    end
 
     local cases = {
         {name = "stationary", buttons = {A = true}, frames = 30},
