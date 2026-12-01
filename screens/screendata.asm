@@ -15,6 +15,7 @@
 .public EnterNameData
 .public LetterTransTable
 .public StatusScreenData
+.public MaxLevelNext
 .public DialogScreenData
 .public GameOverData
 .public GameOverPal
@@ -41,6 +42,9 @@ TitleSine:
 
 StatusScreenData:
 .incbin "data/status2.dat"
+MaxLevelNext:
+.db $22,$AC,3
+.char "MAX",0
 StatusScreenPal:
 .db $0F,$00,$10,$20
 .db $0F,$00,$10,$20

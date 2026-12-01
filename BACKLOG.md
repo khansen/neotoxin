@@ -2,8 +2,8 @@
 
 Consolidated gameplay and architecture review findings, 2026-11-26.
 Source locations refer to `961ad69`.
-All tasks below are open except NT-010, NT-001, NT-002, NT-003, NT-004 and
-NT-005, which are done; creating this backlog did not implement them.
+All tasks below are open except NT-010, NT-001, NT-002, NT-003, NT-004,
+NT-005 and NT-006, which are done; creating this backlog did not implement them.
 
 Priorities: **P1** affects ordinary play; **P2** covers rare failures, boundary
 conditions, and gameplay decisions; **P3** covers dormant features or optional
@@ -370,7 +370,30 @@ calculation and save/load behavior at the cap.
 
 ### NT-006 — Correct XP comparisons and bound level progression
 
-- [ ] Use unsigned XP comparison and handle maximum level/XP explicitly.
+- [x] Use unsigned XP comparison and handle maximum level/XP explicitly.
+
+**Resolution:** Done. Advancement uses unsigned borrow and still requires XP
+strictly above the threshold. The 25 thresholds permit levels 0 through 25;
+level 25 is final. The table size is checked against `MAX_LEVEL` at assembly
+time, and advancement and the status screen guard the index before doubling
+it. XP saturates at 65,535 instead of wrapping. At the final level, the status
+screen's next-level field reads `MAX`; below the cap, XP already beyond the
+next threshold displays zero remaining instead of an underflowed number.
+
+The 64-byte save format is unchanged. After checksum verification, loading
+an older save with a level above 25 clamps the RAM copy to 25. It does not
+rewrite the stored slot until the player saves. Already-wrapped XP cannot be
+recovered; it stays as saved, without triggering the signed-comparison bug.
+
+The progression suite adds 33 controlled cases covering unsigned comparisons,
+exact thresholds, out-of-range levels, XP carries and saturation, repeated
+rewards at the cap, and save/reload. Read hooks verify that capped advancement
+never reads a threshold. Six controller-driven cases cover an actual kill that
+reaches level 25, another kill at maximum XP, legacy saves, and inconsistent
+level/XP pairs. They check status text, table-read execution, and return to
+normal play; the captured screens were also inspected. The old ROM fails the
+signed comparisons, rollover, level guards, legacy loads and status checks.
+All 124 existing screen/audio hashes and the earlier tests remain unchanged.
 
 **Severity:** bug. **Evidence:** CONFIRMED boundary and comparison failures in
 controlled FCEUX tests; unchecked table indexing verified in source.

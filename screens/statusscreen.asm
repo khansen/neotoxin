@@ -338,6 +338,8 @@ DecPos2:
     jsr     CheckPPUWrite
 ; next
     lda     Level
+    cmp     #MAX_LEVEL
+    bcs     @@MaxLevel
     asl
     tay
     lda     ExpPtsLevelTable,y
@@ -347,12 +349,23 @@ DecPos2:
     lda     ExpPtsLevelTable+1,y
     sbc     Experience+1
     sta     AC1
-    ldx     #0
+    bcs     +
+    ; A save can have more XP than its level's threshold. Await the next
+    ; normal level-up check and show zero remaining, never an underflow.
+    lda     #0
+    sta     AC0
+    sta     AC1
+  + ldx     #0
     ldy     #$AC
     lda     #$22
     jsr     PrintValue
     jsr     CheckPPUWrite
-
+    jmp     @@ShowStatus
+@@MaxLevel:
+    lda     #<MaxLevelNext
+    ldy     #>MaxLevelNext
+    jsr     WriteROMPPUString
+@@ShowStatus:
 ; show status screen
     jsr     ScreenOn
     jsr     PAL_FadeFromBlack

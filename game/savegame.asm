@@ -107,8 +107,14 @@ SaveGameInfo:
     lda     Temp+1
     cmp     [pData],y
     bne     @@InvalidCheckSum
-; save game loaded successfully!
-    rts
+; Save format and checksum are unchanged. Older versions could advance past
+; the table; normalize their level only after accepting the stored checksum.
+    lda     Level
+    cmp     #MAX_LEVEL
+    bcc     +
+    lda     #MAX_LEVEL
+    sta     Level
+  + rts
 ; save game data corrupted
     @@InvalidCheckSum:
     jmp     RESET

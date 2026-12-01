@@ -10,7 +10,8 @@
 -- state assertions under low and high ceilings and at a manual doorway. Health
 -- pickups are checked for correct lifetime, removal, health and slot reuse.
 -- Controlled ROM tests then check allocation, map-record skipping and defense
--- at its cap, including damage and save/load behavior.
+-- at its cap, including damage and save/load behavior. XP/level boundaries
+-- also have controlled cases, real kills and status-screen tile checks.
 --
 -- Independent gameplay scenarios start with emu.poweron() rather than
 -- emu.softreset(): a soft reset keeps the CPU/PPU phase left behind by the
@@ -332,7 +333,7 @@ local function write_wram_slot(slot, area, section, warp, weapon, opts)
         32, -- HealthFrac
         opts.level or 0,  -- Level
         24, -- MaxHealth
-        32, -- Defense
+        opts.defense or 32, -- Defense
         exp % 256, math.floor(exp / 256), -- Experience
         32, -- ExpFrac
         0, 0, 0, 0, -- Hours, Minutes, Seconds, ClockTicks
@@ -1250,13 +1251,13 @@ local function run_routine_tests(file)
     local api = {check = check_state, log = log, step = step,
                  tables = boss.tables, main = main_routine_zp}
     api.cpu = dofile(test_dir .. "/routines.lua")(api)
-    dofile(test_dir .. "/" .. file)(api)
+    return dofile(test_dir .. "/" .. file)(api)
 end
 
 -- Scenario 17: Full object tables and map-record skipping.
 run_routine_tests("objects.lua")
 
--- Scenario 18: Defense progression, damage and save compatibility at the cap.
+-- Scenario 18: Defense, XP/level bounds, damage and save compatibility.
 -- Start a fresh Building fixture; do not inherit Scenario 17's synthetic state.
 power_on()
 step(90)
@@ -1265,7 +1266,19 @@ tap("start", 2, 120)
 tap("start", 2, 30)
 tap("start", 2, 120)
 check_state(memory.readbyte(main_routine_zp) == 4, "defense fixture did not load")
-run_routine_tests("levelup.lua")
+local progression = run_routine_tests("levelup.lua")
+
+-- Scenario 19: Real kills and status screens at the progression boundaries.
+-- These assert state and PPU tiles, without adding audio hashes after the
+-- controlled routine tests have rewound/stopped emulation.
+dofile(test_dir .. "/progression.lua")({
+    check = check_state, log = log, step = step, tap = tap,
+    power_on = power_on, save = write_wram_slot,
+    main = main_routine_zp, symbols = progression,
+    shot = function(name)
+        if SHOT_DIR then save_ppm(gui.gdscreenshot(), SHOT_DIR .. "/" .. name .. ".ppm") end
+    end,
+})
 
 -- ============================================================================
 -- Record or Verify Checkpoints

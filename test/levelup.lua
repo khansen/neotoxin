@@ -1,15 +1,18 @@
--- NT-005: call the real level-up, damage and save/load routines. The fixture
+-- NT-005/NT-006: call the real progression, damage and save/load routines. The fixture
 -- starts in Building with the common player animations available to HurtPlayer.
 return function(api)
     local check, log, cpu = api.check, api.log, api.cpu
     local rd, wr = memory.readbyte, memory.writebyte
     local find, call, word, putword, hexword = cpu.find, cpu.call, cpu.word, cpu.putword, cpu.hexword
     local function hex(v) return string.format('%02X', v) end
-    local advance = find('CheckLevelAdvance', 'A5 ? 0A A8 B9 ? ? 38 E5 ? B9 ? ? E5 ? 30 ? 60 E6 ? A5 ? 18 69 08 85 ? A5 ? 18 65 ?')
-    local level, xp, expfrac, defense = rd(advance + 1), rd(advance + 9), rd(advance + 21), rd(advance + 28)
+    local kill = find('enemy XP call chain', 'BC ' .. hexword(api.tables) ..
+                      ' B9 ? ? 20 ? ? 20 ? ? 20 ? ? 20 ? ? A9 ? 20')
+    local adjust, add, advance = word(kill + 7), word(kill + 10), word(kill + 13)
+    local level, xp = rd(advance + 1), rd(add + 2)
     local stats = level - 2
-    check(defense == stats + 4 and xp == stats + 5 and expfrac == stats + 7,
-          'level-up symbols do not match the existing save layout')
+    check(xp == stats + 5, 'level/XP symbols do not match the existing save layout')
+    -- Remaining fields follow the unchanged save_stats layout.
+    local expfrac, defense = stats + 7, stats + 4
     local HEALTH, HEALTH_FRAC, MAX_HEALTH = stats, stats + 1, stats + 3
     local MR_AREA, MR_LEVELUP = 4, 7
     local T, N = api.tables, 24
@@ -127,4 +130,97 @@ return function(api)
         pass('save/load at cap, slot ' .. slot)
     end
     log(string.format('OK   %d defense cases (%d ROM calls)', cases, cpu.calls()))
+
+    -- NT-006: exercise unsigned arithmetic and guard the ROM table reads.
+    local threshold_read = find('advancement threshold read',
+        '0A A8 B9 ? ? 38 E5 ' .. hex(xp) .. ' B9 ? ? E5 ' .. hex(xp + 1), advance, advance + 48)
+    local thresholds = word(threshold_read + 3)
+    check(word(thresholds + 48) == 65000, 'final XP threshold changed')
+    local xp_cases = 0
+    local function xp_pass(name) xp_cases = xp_cases + 1; log('OK   progression: ' .. name) end
+    local function check_advance_reads(expected_level)
+        local reads = {}
+        memory.registerread(thresholds, 256, function(address) reads[#reads + 1] = address end)
+        call(advance)
+        memory.registerread(thresholds, 256, nil)
+        if expected_level >= 25 then
+            check(#reads == 0, 'capped/invalid level read the threshold table')
+        else
+            check(#reads == 2 and reads[1] == thresholds + 2 * expected_level
+                  and reads[2] == thresholds + 2 * expected_level + 1,
+                  'advancement read outside the selected threshold')
+        end
+    end
+    for _, case in ipairs({
+        {0, 100, false}, {0, 101, true}, {0, 32767, true}, {0, 32768, true},
+        {0, 40000, true}, {18, 0, false}, {18, 32767, false}, {18, 32768, false},
+        {18, 35000, false}, {18, 35001, true}, {24, 65000, false}, {24, 65001, true},
+        {25, 65535, false}, {25, 514, false}, {26, 771, false},
+        {128, 65535, false}, {255, 65535, false},
+    }) do
+        savestate.load(fixture)
+        wr(level, case[1]); putword(xp, case[2]); wr(defense, 255)
+        wr(expfrac, 32); wr(api.main, MR_AREA)
+        check_advance_reads(case[1])
+        check(rd(level) == case[1] + (case[3] and 1 or 0)
+              and rd(api.main) == (case[3] and MR_LEVELUP or MR_AREA)
+              and rd(expfrac) == (case[3] and 40 or 32),
+              string.format('wrong advancement at level %d, XP %d', case[1], case[2]))
+        check(word(xp) == case[2] and rd(defense) == 255, 'advancement changed XP or capped defense')
+        xp_pass(string.format('level %d, XP %d', case[1], case[2]))
+    end
+    for _, case in ipairs({
+        {0, 0}, {0, 255}, {255, 1}, {32767, 1}, {65280, 255},
+        {65534, 1}, {65534, 2}, {65535, 0}, {65535, 1}, {65535, 255}, {65500, 255},
+    }) do
+        savestate.load(fixture)
+        putword(xp, case[1]); wr(level, 25); wr(expfrac, 32); wr(defense, 255)
+        local result = call(add, case[2], 9, 17)
+        check(word(xp) == math.min(65535, case[1] + case[2]),
+              string.format('XP %d + %d became %d', case[1], case[2], word(xp)))
+        check(result.x == 9 and result.y == 17 and rd(level) == 25
+              and rd(expfrac) == 32 and rd(defense) == 255, 'XP addition changed unrelated state')
+        xp_pass(string.format('XP %d + %d', case[1], case[2]))
+    end
+    savestate.load(fixture)
+    wr(level, 25); putword(xp, 65530); wr(expfrac, 32); wr(defense, 255); wr(api.main, MR_AREA)
+    for i = 1, 10 do
+        -- Same three calls as an enemy kill; each raw reward is 50 XP.
+        local gain = call(adjust, 50, 1)
+        call(add, gain.a, 1)
+        check_advance_reads(25)
+        check(word(xp) == 65535 and rd(level) == 25 and rd(defense) == 255
+              and rd(api.main) == MR_AREA, 'continued kills wrapped XP or advanced past the cap')
+    end
+    xp_pass('ten rewards at the cap')
+
+    for _, case in ipairs({{25, 65535}, {26, 771}, {255, 0}, {18, 0}}) do
+        savestate.load(fixture)
+        wr(level, case[1]); putword(xp, case[2]); wr(defense, 255); wr(expfrac, 32)
+        wr(slot_number, 2)
+        call(write_save)
+        local saved = {}
+        for i = 0, 63 do saved[i] = rd(0x6080 + i) end
+        wr(level, 0); putword(xp, 0); wr(defense, 0)
+        call(load_save)
+        local expected_level = math.min(case[1], 25)
+        check(rd(level) == expected_level and word(xp) == case[2] and rd(defense) == 255,
+              'legacy/capped save did not load with a bounded level')
+        for i = 0, 63 do
+            check(rd(0x6080 + i) == saved[i], 'loading normalized the stored save before an explicit save')
+        end
+        wr(api.main, MR_AREA)
+        check_advance_reads(expected_level)
+        check(rd(level) == expected_level and rd(api.main) == MR_AREA,
+              'wrapped/inconsistent XP triggered a spurious level-up after loading')
+        call(write_save); wr(level, 0); call(load_save)
+        check(rd(level) == expected_level and word(xp) == case[2], 'normalized save did not round-trip')
+        xp_pass(string.format('save/reload level %d, XP %d', case[1], case[2]))
+    end
+    log(string.format('OK   %d XP/level cases', xp_cases))
+    -- The gameplay status tests count execution of each table-read instruction
+    -- (rather than reads of adjacent data used by other engine routines).
+    local status_read = find('status threshold read', '0A A8 B9 ' .. hexword(thresholds) ..
+        ' 38 E5 ' .. hex(xp) .. ' 85 ? B9 ' .. hexword(thresholds + 1) .. ' E5 ' .. hex(xp + 1) .. ' 85 ?')
+    return {level = level, xp = xp, defense = defense, status_reads = {status_read + 2, status_read + 10}}
 end

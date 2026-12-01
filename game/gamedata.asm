@@ -35,6 +35,10 @@ ExpPtsLevelTable:
 .dw 100,250,500,750,1000,1500,2000,2500,3000,4000,5000,6000,7500
 .dw 10000,15000,20000,25000,30000,35000,40000,45000,50000,55000,60000,65000
 
+.if sizeof(ExpPtsLevelTable) != MAX_LEVEL * 2
+.error "ExpPtsLevelTable must have one threshold per attainable level-up"
+.endif
+
 EnemyDamageTable:
 .db 1,2,2,3,3,4,4,5,5,6,6,7,7,8,8
 

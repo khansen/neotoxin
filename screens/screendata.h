@@ -14,6 +14,7 @@
 .extrn EnterNameData:label
 .extrn LetterTransTable:label
 .extrn StatusScreenData:label
+.extrn MaxLevelNext:label
 .extrn DialogScreenData:label
 .extrn GameOverData:label
 .extrn GameOverPal:label

@@ -106,6 +106,11 @@ LevelUpSprites:
     sta     Experience
     bcc     +
     inc     Experience+1
+    bne     +
+    lda     #<MAX_EXPERIENCE
+    sta     Experience
+    lda     #>MAX_EXPERIENCE
+    sta     Experience+1
   + rts
 .endp
 
@@ -148,6 +153,8 @@ LevelUpSprites:
 
 .proc CheckLevelAdvance
     lda     Level
+    cmp     #MAX_LEVEL
+    bcs     @@NoAdvance     ; guard before doubling the table index
     asl
     tay
     lda     ExpPtsLevelTable,y
@@ -155,7 +162,8 @@ LevelUpSprites:
     sbc     Experience
     lda     ExpPtsLevelTable+1,y
     sbc     Experience+1
-    bmi     @@AdvanceLevel
+    bcc     @@AdvanceLevel  ; unsigned threshold < XP; equality does not advance
+@@NoAdvance:
     rts
 ; advance to next level
     @@AdvanceLevel:

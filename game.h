@@ -61,6 +61,8 @@ MR_COUNT                EQU     28      ; number of mr* routines
 
 INITIAL_DEFENSE         EQU     32
 MAX_DEFENSE             EQU     $FF     ; full byte range in the save format
+MAX_LEVEL               EQU     25      ; thresholds for levels 0..24 advance to 25
+MAX_EXPERIENCE          EQU     $FFFF   ; saturate the saved 16-bit XP total
 INITIAL_HEALTH          EQU     24
 INITIAL_MAXHEALTH       EQU     24
 
